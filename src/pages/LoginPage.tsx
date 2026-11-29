@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   Sun,
   User,
-  Users2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -30,8 +29,6 @@ export const LoginPage: React.FC = () => {
     authError,
     clearAuthError,
     isConfigured,
-    classProfile,
-    simulateRepLogin,
   } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -87,21 +84,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleQuickDemoLogin = async (repUsername: string) => {
-    setActionError(null);
-    clearAuthError();
-    setIsSubmitting(true);
-    try {
-      await simulateRepLogin(repUsername);
-      navigate('/dashboard', { replace: true });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Authorization check failed.';
-      setActionError(msg);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRecoveryError(null);
@@ -125,8 +107,6 @@ export const LoginPage: React.FC = () => {
       setIsSendingRecovery(false);
     }
   };
-
-  const authorizedReps = classProfile.representatives;
 
   return (
     <div className="relative flex min-h-screen flex-col justify-center bg-[#F3F6FA] px-4 py-8 text-slate-900 dark:bg-[#0B111A] dark:text-slate-100">
@@ -282,64 +262,17 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Assigned Class & Demo Representatives Info */}
-        <div className="mt-6 space-y-3">
-          <div className="rounded-2xl border border-slate-200/70 bg-white/70 p-4 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111B27]/70">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Users2 className="h-4 w-4 text-[#0878D1]" />
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  Assigned Class: {classProfile.classCode}
-                </span>
-              </div>
-              <Badge variant="primary">{classProfile.department.split('&')[0].trim()}</Badge>
-            </div>
-
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Both appointed representatives below access the exact same class records:
-            </p>
-
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {authorizedReps.map((rep, idx) => (
-                <button
-                  key={rep.id}
-                  type="button"
-                  onClick={() => {
-                    const uname = rep.username || (idx === 0 ? 'aarav.rep' : 'priya.rep');
-                    setUsername(uname);
-                    handleQuickDemoLogin(uname);
-                  }}
-                  className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-left transition-colors hover:border-[#0878D1] hover:bg-[#EAF4FC]/50 cursor-pointer dark:border-slate-700 dark:bg-[#172434] dark:hover:border-[#0878D1]"
-                  title="Click to sign in as this representative"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                      {rep.fullName}
-                    </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                      @{rep.username || (idx === 0 ? 'aarav.rep' : 'priya.rep')} • {rep.slot}
-                    </p>
-                  </div>
-                  <span className="text-[10px] font-semibold text-[#0878D1] dark:text-[#66B8FA]">
-                    Sign In →
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-2 text-center text-xs text-slate-400">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isConfigured ? 'bg-emerald-500' : 'bg-amber-400'
-              }`}
-            />
-            <span>
-              {isConfigured
-                ? 'Supabase Authentication & RLS Live'
-                : 'Local Preview Mode Active'}
-            </span>
-          </div>
+        <div className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-slate-400">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              isConfigured ? 'bg-emerald-500' : 'bg-amber-400'
+            }`}
+          />
+          <span>
+            {isConfigured
+              ? 'Supabase Authentication & RLS Live'
+              : 'Local Preview Mode Active'}
+          </span>
         </div>
       </div>
 

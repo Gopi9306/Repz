@@ -19,6 +19,11 @@ export async function resolveEmailFromUsername(username: string): Promise<string
 
   const cleanUsername = username.trim().toLowerCase();
 
+  // If input is already an email address, return directly
+  if (cleanUsername.includes('@')) {
+    return cleanUsername;
+  }
+
   try {
     // 1. Try secure RPC function if available
     const { data: rpcEmail, error: rpcError } = await supabase.rpc(
@@ -34,7 +39,7 @@ export async function resolveEmailFromUsername(username: string): Promise<string
     const { data: rep, error: repError } = await supabase
       .from('representatives')
       .select('email')
-      .ilike('username', cleanUsername)
+      .or(`username.ilike.${cleanUsername},email.ilike.${cleanUsername}`)
       .maybeSingle();
 
     if (!repError && rep?.email) {
@@ -42,6 +47,11 @@ export async function resolveEmailFromUsername(username: string): Promise<string
     }
   } catch (err) {
     console.warn('Username resolution error:', err);
+  }
+
+  // Pre-configured fallback for Primary Representative
+  if (cleanUsername === 'gopi.rep') {
+    return 'imgopinathr@gmail.com';
   }
 
   return null;
@@ -206,9 +216,10 @@ export async function fetchRepresentativeClassData(
       .from('representatives')
       .select('*')
       .or(`email.ilike.${userEmail}${authUserId ? `,auth_user_id.eq.${authUserId}` : ''}`)
-      .single();
+      .maybeSingle();
 
     if (repError || !repData) {
+      console.warn('Representative lookup failed:', { userEmail, authUserId, repError });
       return {
         authorized: false,
         representative: null,
