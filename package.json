@@ -7,7 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "supabase": "supabase",
+    "db:push": "node scripts/supabase-db.js push",
+    "db:status": "node scripts/supabase-db.js status",
+    "db:dry-run": "node scripts/supabase-db.js dry-run",
+    "db:types": "supabase gen types typescript --linked > src/types/database.types.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
@@ -24,6 +29,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
+    "supabase": "^3.4.0",
     "tailwindcss": "^4.0.9",
     "typescript": "~5.7.2"
   }
