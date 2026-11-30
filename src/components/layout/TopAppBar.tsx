@@ -45,13 +45,23 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
         {/* Right: WhatsApp-style clean icon actions & Co-Rep Sync Indicator */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {/* Green strictly used as sync success indicator */}
-          <div
-            className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/90 px-2.5 py-1 text-[11px] font-medium text-emerald-700 sm:inline-flex dark:border-emerald-800/50 dark:bg-emerald-950/60 dark:text-emerald-300"
-            title={`Shared live with Co-Rep ${coRep.fullName}`}
-          >
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Co-Rep Synced</span>
-          </div>
+          {coRep.id && !coRep.id.startsWith('unassigned') ? (
+            <div
+              className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/90 px-2.5 py-1 text-[11px] font-medium text-emerald-700 sm:inline-flex dark:border-emerald-800/50 dark:bg-emerald-950/60 dark:text-emerald-300"
+              title={`Shared live with Co-Rep ${coRep.fullName}`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Co-Rep Synced</span>
+            </div>
+          ) : (
+            <div
+              className="hidden items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-50/90 px-2.5 py-1 text-[11px] font-medium text-slate-600 sm:inline-flex dark:border-slate-800/50 dark:bg-slate-900/60 dark:text-slate-400"
+              title="Awaiting appointment of second representative"
+            >
+              <span className="h-2 w-2 rounded-full bg-slate-400" />
+              <span>Single Rep Active</span>
+            </div>
+          )}
 
           <Link
             to="/reminders"

@@ -172,7 +172,7 @@ export const LoginPage: React.FC = () => {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. aarav.rep or priya.rep"
+                  placeholder="Enter representative username"
                   className="w-full rounded-2xl border border-slate-300 bg-slate-50/50 py-2.5 pr-3 pl-10 text-sm text-slate-900 transition-all focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
                 />
               </div>
@@ -329,7 +329,7 @@ export const LoginPage: React.FC = () => {
                   required
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
-                  placeholder="e.g. aarav.rep or aarav.menon@college.edu"
+                  placeholder="Enter representative username or college email"
                   className="w-full rounded-2xl border border-slate-300 bg-slate-50/50 py-2.5 pr-3 pl-10 text-sm text-slate-900 focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white"
                 />
               </div>

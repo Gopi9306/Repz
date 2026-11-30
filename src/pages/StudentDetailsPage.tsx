@@ -638,14 +638,42 @@ export const StudentDetailsPage: React.FC = () => {
           </div>
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {processedStudents.length === 0 ? (
+            {students.length === 0 ? (
+              <div className="px-5 py-14 text-center">
+                <Users className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+                <p className="mt-3 text-base font-bold text-slate-800 dark:text-slate-100">
+                  No students added yet
+                </p>
+                <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">
+                  Add individual student records or import your complete class roster from an Excel (.xlsx) file.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setAddModalOpen(true)}
+                    leftIcon={<UserPlus className="h-4 w-4" />}
+                  >
+                    Add Student
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setImportModalOpen(true)}
+                    leftIcon={<FileSpreadsheet className="h-4 w-4 text-[#0878D1]" />}
+                  >
+                    Import Excel / CSV
+                  </Button>
+                </div>
+              </div>
+            ) : processedStudents.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <Users className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
                 <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
-                  No students found
+                  No students match your search
                 </p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Try adjusting your search query or add a new student.
+                  Try adjusting your search query or clear the filter.
                 </p>
               </div>
             ) : (

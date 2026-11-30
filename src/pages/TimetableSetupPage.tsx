@@ -351,7 +351,28 @@ export const TimetableSetupPage: React.FC = () => {
         </div>
       </Card>
 
-      {/* Day Order Horizontal Tabs (WhatsApp Android pill style) */}
+      {!activeSemester ? (
+        <Card className="p-12 text-center">
+          <CalendarClock className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+          <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
+            No Semester Configuration Available
+          </h3>
+          <p className="mx-auto mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
+            Configure Day Orders (A, B, C, etc.), period slots, and subjects once per semester to automate daily attendance.
+          </p>
+          <Button
+            size="sm"
+            variant="primary"
+            className="mt-4"
+            onClick={() => setCreateSemesterModalOpen(true)}
+            leftIcon={<Plus className="h-4 w-4" />}
+          >
+            Configure Semester Timetable
+          </Button>
+        </Card>
+      ) : (
+        <>
+          {/* Day Order Horizontal Tabs (WhatsApp Android pill style) */}
       <div className="flex flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs dark:border-slate-800 dark:bg-[#111B27]">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -566,6 +587,8 @@ export const TimetableSetupPage: React.FC = () => {
           </table>
         </div>
       </Card>
+      </>
+      )}
 
       {/* ========================================================================= */}
       {/* MODAL 1: EDIT PERIOD SLOT                                                */}

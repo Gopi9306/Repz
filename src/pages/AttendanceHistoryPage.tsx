@@ -451,8 +451,16 @@ export const AttendanceHistoryPage: React.FC = () => {
             No attendance records found
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Either no sessions were marked or records older than 7 days have been automatically deleted.
+            Either no sessions were marked or records older than 7 days have been automatically pruned.
           </p>
+          <Button
+            size="sm"
+            variant="primary"
+            className="mt-3.5"
+            onClick={() => navigate('/attendance')}
+          >
+            Mark Attendance Now
+          </Button>
         </Card>
       ) : (
         <div className="space-y-4">

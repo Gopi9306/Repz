@@ -21,7 +21,7 @@ import { Toast } from '../components/ui/Toast';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
 
 export const SettingsPage: React.FC = () => {
-  const { activeRep, coRep, classProfile, signOut, simulateRepLogin } = useAuth();
+  const { activeRep, coRep, classProfile, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -42,11 +42,6 @@ export const SettingsPage: React.FC = () => {
   const handleSignOut = async () => {
     await signOut();
     navigate('/login', { replace: true });
-  };
-
-  const handleSwitchRepSession = async (email: string, repName: string) => {
-    await simulateRepLogin(email);
-    setToastMsg(`Session switched to ${repName}. Both access identical class records.`);
   };
 
   return (
@@ -98,6 +93,7 @@ export const SettingsPage: React.FC = () => {
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {classProfile.representatives.map((rep) => {
             const isCurrent = rep.id === activeRep.id || rep.email === activeRep.email;
+            const isUnassigned = rep.id === 'unassigned-corep' || rep.fullName.includes('Unassigned');
             return (
               <div
                 key={rep.id}
@@ -105,10 +101,10 @@ export const SettingsPage: React.FC = () => {
               >
                 <div className="flex items-center gap-3">
                   <Avatar
-                    name={rep.fullName}
+                    name={isUnassigned ? 'CR' : rep.fullName}
                     size="md"
                     variant={isCurrent ? 'primary' : 'tint'}
-                    online={rep.isOnline}
+                    online={!isUnassigned && rep.isOnline}
                   />
                   <div>
                     <div className="flex items-center gap-2">
@@ -118,21 +114,17 @@ export const SettingsPage: React.FC = () => {
                       <Badge variant={isCurrent ? 'primary' : 'neutral'}>{rep.slot}</Badge>
                     </div>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      {rep.rollNumber} • {rep.email}
+                      {isUnassigned ? 'Awaiting Co-Representative assignment' : `${rep.rollNumber} • ${rep.email}`}
                     </p>
                   </div>
                 </div>
 
                 {isCurrent ? (
                   <Badge variant="success">Current Active Session</Badge>
+                ) : isUnassigned ? (
+                  <Badge variant="neutral">Pending Pairing</Badge>
                 ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => handleSwitchRepSession(rep.email, rep.fullName)}
-                  >
-                    Switch to {rep.fullName.split(' ')[0]}
-                  </Button>
+                  <Badge variant="neutral">Appointed Co-Rep</Badge>
                 )}
               </div>
             );
@@ -200,7 +192,7 @@ export const SettingsPage: React.FC = () => {
                 Co-Rep Submission Alerts
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Notify when your paired representative ({coRep.fullName}) marks a period
+                Notify when your paired representative {coRep.id && !coRep.id.startsWith('unassigned') ? `(${coRep.fullName})` : ''} marks a period
               </p>
             </div>
             <ToggleSwitch

@@ -724,7 +724,28 @@ export const AcademicCalendarPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {displayedEntries.length === 0 ? (
+                  {!selectedCalendar || calendarEntries.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-12 text-center">
+                        <CalendarDays className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+                        <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                          No Academic Calendar Uploaded for {selectedAYCode}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Upload your official college calendar PDF, Excel (.xlsx/.xls), or image to automatically extract day orders and holidays.
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          className="mt-3.5"
+                          onClick={() => setActiveTab('upload')}
+                          leftIcon={<Upload className="h-4 w-4" />}
+                        >
+                          Upload Academic Calendar
+                        </Button>
+                      </td>
+                    </tr>
+                  ) : displayedEntries.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-slate-500">
                         No calendar records match the selected filter.

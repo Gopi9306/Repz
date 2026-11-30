@@ -445,14 +445,33 @@ export const RemindersPage: React.FC = () => {
       {/* Reminders List (WhatsApp clean card style) */}
       <Card padding="none" className="overflow-hidden">
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {filteredReminders.length === 0 ? (
+          {reminders.length === 0 ? (
             <div className="p-12 text-center">
               <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
               <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
-                No reminders found
+                No reminders created yet
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Tap &ldquo;New Reminder&rdquo; to add a shared assignment, exam, or submission deadline.
+                Create reminders for upcoming assignments, examinations, submissions, and college events.
+              </p>
+              <Button
+                size="sm"
+                variant="primary"
+                className="mt-3.5"
+                onClick={() => setCreateModalOpen(true)}
+                leftIcon={<Plus className="h-4 w-4" />}
+              >
+                Create Reminder
+              </Button>
+            </div>
+          ) : filteredReminders.length === 0 ? (
+            <div className="p-12 text-center">
+              <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+              <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                No reminders match your filter
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Try switching the category tab or clear your search query.
               </p>
             </div>
           ) : (

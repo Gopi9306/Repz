@@ -795,7 +795,22 @@ export const AttendancePage: React.FC = () => {
       {/* ========================================================================= */}
       <Card padding="none" className="overflow-hidden">
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {filteredStudents.length === 0 ? (
+          {students.length === 0 ? (
+            <div className="px-5 py-12 text-center">
+              <UserX className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+              <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                No students enrolled yet
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Add students to your class roster or import an Excel file to begin recording attendance.
+              </p>
+              <Link to="/students" className="mt-3 inline-block">
+                <Button size="sm" variant="primary">
+                  Go to Student Roster
+                </Button>
+              </Link>
+            </div>
+          ) : filteredStudents.length === 0 ? (
             <div className="px-5 py-12 text-center text-xs text-slate-500">
               No students match the search criteria.
             </div>

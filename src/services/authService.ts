@@ -342,19 +342,19 @@ export async function fetchRepresentativeClassData(
       }
     }
 
-    // Fallback co-rep placeholder if only 1 rep has registered yet
+    // Fallback placeholder if only 1 rep has registered yet
     if (!coRepObj) {
       const otherSlot: RepSlot = currentSlot === 'Primary Rep' ? 'Co-Rep' : 'Primary Rep';
       coRepObj = {
-        id: 'pending-corep',
-        username: 'pending.rep',
-        fullName: 'Pending Co-Rep',
-        rollNumber: 'Unassigned',
-        email: 'pending@college.edu',
+        id: 'unassigned-corep',
+        username: '',
+        fullName: 'Unassigned (Awaiting Co-Rep)',
+        rollNumber: '—',
+        email: '—',
         phone: '',
         slot: otherSlot,
         avatarInitials: 'CR',
-        lastActive: 'Awaiting pair',
+        lastActive: 'Awaiting appointment',
         isOnline: false,
       };
     }

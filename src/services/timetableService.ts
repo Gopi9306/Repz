@@ -8,17 +8,6 @@ import {
 
 const STORAGE_PREFIX = 'repz_tt_';
 
-// Initial default subjects
-const INITIAL_SUBJECTS: Omit<Subject, 'id' | 'semesterId'>[] = [
-  { code: 'CS501', name: 'Operating Systems', color: '#0878D1', sessionType: 'Lecture', facultyName: 'Dr. Ramesh' },
-  { code: 'CS502', name: 'Database Management Systems', color: '#005A9E', sessionType: 'Lecture', facultyName: 'Prof. Ananya' },
-  { code: 'CS503', name: 'Computer Networks', color: '#0284C7', sessionType: 'Lecture', facultyName: 'Dr. Joseph' },
-  { code: 'CS504', name: 'Theory of Computation', color: '#4F46E5', sessionType: 'Lecture', facultyName: 'Prof. Swaminathan' },
-  { code: 'CS505', name: 'Software Engineering', color: '#0D9488', sessionType: 'Lecture', facultyName: 'Dr. Preeti' },
-  { code: 'CS511', name: 'DBMS & SQL Lab', color: '#7C3AED', sessionType: 'Lab', facultyName: 'Prof. Ananya' },
-  { code: 'CS512', name: 'OS & Networks Lab', color: '#2563EB', sessionType: 'Lab', facultyName: 'Dr. Joseph' },
-];
-
 // Standard period timings
 export const DEFAULT_PERIOD_TIMES = [
   { periodNumber: 1, startTime: '09:00 AM', endTime: '09:50 AM' },
@@ -43,39 +32,19 @@ export const timetableService = {
           .order('start_date', { ascending: false });
 
         if (!error && data !== null) {
-          if (data.length > 0) {
-            const mapped = data.map((d) => ({
-              id: d.id,
-              classId: d.class_id,
-              name: d.name,
-              academicYear: d.academic_year,
-              startDate: d.start_date,
-              endDate: d.end_date,
-              totalPeriodsPerDay: d.total_periods_per_day,
-              isActive: d.is_active,
-              createdAt: d.created_at,
-            }));
-            localStorage.setItem(`${STORAGE_PREFIX}semesters_${classId}`, JSON.stringify(mapped));
-            return mapped;
-          } else {
-            // First time setup for class: automatically seed default active semester in Supabase
-            try {
-              const defaultSem = await this.createSemester(
-                classId,
-                {
-                  name: 'Semester 5 (Autumn 2026)',
-                  academicYear: '2026-2027',
-                  startDate: '2026-07-15',
-                  endDate: '2026-12-15',
-                  totalPeriodsPerDay: 5,
-                },
-                ['A', 'B', 'C', 'D', 'E', 'F']
-              );
-              return [defaultSem];
-            } catch (seedErr) {
-              console.warn('Could not auto-seed semester in Supabase:', seedErr);
-            }
-          }
+          const mapped = data.map((d) => ({
+            id: d.id,
+            classId: d.class_id,
+            name: d.name,
+            academicYear: d.academic_year,
+            startDate: d.start_date,
+            endDate: d.end_date,
+            totalPeriodsPerDay: d.total_periods_per_day,
+            isActive: d.is_active,
+            createdAt: d.created_at,
+          }));
+          localStorage.setItem(`${STORAGE_PREFIX}semesters_${classId}`, JSON.stringify(mapped));
+          return mapped;
         }
       } catch (err) {
         console.warn('Error fetching semesters from Supabase, checking cache:', err);
@@ -85,7 +54,13 @@ export const timetableService = {
     const cached = localStorage.getItem(`${STORAGE_PREFIX}semesters_${classId}`);
     if (cached) {
       try {
-        return JSON.parse(cached);
+        const parsed: Semester[] = JSON.parse(cached);
+        // Purge legacy demo semesters from cache if any
+        if (parsed.some((s) => s.id?.startsWith('sem-') && s.name?.includes('Semester 5 (Autumn 2026)'))) {
+          localStorage.removeItem(`${STORAGE_PREFIX}semesters_${classId}`);
+        } else {
+          return parsed;
+        }
       } catch {
         // ignore
       }
@@ -150,70 +125,15 @@ export const timetableService = {
         sort_order: index,
       }));
 
-      const { data: insertedDos, error: doError } = await supabase
+      const { error: doError } = await supabase
         .from('day_orders')
-        .insert(dayOrderInserts)
-        .select();
+        .insert(dayOrderInserts);
 
       if (doError) {
         throw new Error(doError.message || 'Failed to create day orders in database.');
       }
 
-      // 4. Insert Default Subjects in Supabase
-      const subjectInserts = INITIAL_SUBJECTS.map((s) => ({
-        semester_id: semesterId,
-        code: s.code,
-        name: s.name,
-        color: s.color,
-        session_type: s.sessionType,
-        faculty_name: s.facultyName || '',
-      }));
 
-      const { data: insertedSubjects, error: subError } = await supabase
-        .from('subjects')
-        .insert(subjectInserts)
-        .select();
-
-      if (subError) {
-        throw new Error(subError.message || 'Failed to create subjects in database.');
-      }
-
-      // 5. Build and insert timetable period slots
-      if (insertedDos && insertedSubjects) {
-        const periodSlotInserts: Array<{
-          semester_id: string;
-          day_order_id: string;
-          period_number: number;
-          start_time: string;
-          end_time: string;
-          subject_id: string;
-          room: string;
-        }> = [];
-
-        insertedDos.forEach((dOrder, dIdx) => {
-          for (let pNum = 1; pNum <= newSem.totalPeriodsPerDay; pNum++) {
-            const time = DEFAULT_PERIOD_TIMES[pNum - 1] || {
-              periodNumber: pNum,
-              startTime: `${pNum + 8}:00 AM`,
-              endTime: `${pNum + 8}:50 AM`,
-            };
-            const subIdx = (dIdx + pNum - 1) % insertedSubjects.length;
-            const sub = insertedSubjects[subIdx];
-
-            periodSlotInserts.push({
-              semester_id: semesterId,
-              day_order_id: dOrder.id,
-              period_number: pNum,
-              start_time: time.startTime,
-              end_time: time.endTime,
-              subject_id: sub.id,
-              room: pNum === 4 && sub.session_type === 'Lab' ? 'Lab-1' : 'LH-302',
-            });
-          }
-        });
-
-        await supabase.from('timetable_periods').insert(periodSlotInserts);
-      }
     }
 
     const currentSems = await this.getSemesters(classId);

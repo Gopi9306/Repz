@@ -210,8 +210,8 @@ export const DashboardPage: React.FC = () => {
 
   // Overall class average attendance
   const overallClassAverage = useMemo(() => {
-    if (students.length === 0) return 88;
-    const total = students.reduce((acc, s) => acc + (s.attendancePercentage ?? 100), 0);
+    if (students.length === 0) return 0;
+    const total = students.reduce((acc, s) => acc + (s.attendancePercentage ?? 0), 0);
     return Math.round(total / students.length);
   }, [students]);
 
@@ -289,8 +289,15 @@ export const DashboardPage: React.FC = () => {
               Welcome back, {activeRep.fullName.split(' ')[0]}
             </h2>
             <p className="text-xs text-slate-600 sm:text-sm dark:text-slate-300">
-              {classProfile.department} • {classProfile.semester} ({classProfile.section}) • Shared with Co-Rep{' '}
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{coRep.fullName}</span>
+              {classProfile.department} • {classProfile.semester} ({classProfile.section}) •{' '}
+              {coRep.id === 'unassigned-corep' || coRep.fullName.includes('Unassigned') ? (
+                <span className="italic text-slate-500">Co-Rep: Awaiting Appointment</span>
+              ) : (
+                <>
+                  Shared with Co-Rep{' '}
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">{coRep.fullName}</span>
+                </>
+              )}
             </p>
           </div>
 
@@ -458,12 +465,16 @@ export const DashboardPage: React.FC = () => {
           value={
             todayAttendancePercentage !== null
               ? `${todayAttendancePercentage}%`
-              : `${overallClassAverage}%`
+              : students.length > 0
+              ? `${overallClassAverage}%`
+              : '—'
           }
           helper={
             todayAttendancePercentage !== null
               ? "Today's recorded average"
-              : 'Class semester average'
+              : students.length > 0
+              ? 'Class semester average'
+              : 'No attendance recorded yet'
           }
           icon={<CheckCircle2 className="h-5 w-5" />}
           tone="neutral"
@@ -722,8 +733,26 @@ export const DashboardPage: React.FC = () => {
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {recentSessions.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  No attendance sessions recorded yet.
+                <div className="p-8 text-center">
+                  <History className="mx-auto h-7 w-7 text-slate-300 dark:text-slate-600" />
+                  <p className="mt-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    No attendance sessions recorded yet
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Mark your first period attendance to start tracking within the 7-day retention window.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-3"
+                    onClick={() =>
+                      navigate(
+                        `/attendance?date=${todayDate}&dayOrder=${selectedDayOrder?.code || 'A'}&period=1`
+                      )
+                    }
+                  >
+                    Mark Attendance
+                  </Button>
                 </div>
               ) : (
                 recentSessions.map((rec) => {
@@ -798,6 +827,7 @@ export const DashboardPage: React.FC = () => {
             <div className="mt-3.5 space-y-2.5">
               {classProfile.representatives.map((rep) => {
                 const isYou = rep.id === activeRep.id;
+                const isUnassigned = rep.id === 'unassigned-corep' || rep.fullName.includes('Unassigned');
                 return (
                   <div
                     key={rep.id}
@@ -805,10 +835,10 @@ export const DashboardPage: React.FC = () => {
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <Avatar
-                        name={rep.fullName}
+                        name={isUnassigned ? 'CR' : rep.fullName}
                         size="sm"
                         variant={isYou ? 'primary' : 'tint'}
-                        online={rep.isOnline}
+                        online={!isUnassigned && rep.isOnline}
                       />
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -822,7 +852,7 @@ export const DashboardPage: React.FC = () => {
                         </p>
                       </div>
                     </div>
-                    <Badge variant={isYou ? 'primary' : 'neutral'}>{rep.rollNumber}</Badge>
+                    <Badge variant={isYou ? 'primary' : 'neutral'}>{isUnassigned ? 'Pending' : rep.rollNumber}</Badge>
                   </div>
                 );
               })}
@@ -914,7 +944,17 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div className="mt-3 space-y-2">
-              {lowAttendanceStudents.length === 0 ? (
+              {students.length === 0 ? (
+                <div className="py-4 text-center">
+                  <p className="text-xs text-slate-500">No students on roster yet.</p>
+                  <Link
+                    to="/students"
+                    className="mt-1.5 inline-block text-xs font-semibold text-[#0878D1] hover:underline dark:text-[#66B8FA]"
+                  >
+                    + Add Students to Class
+                  </Link>
+                </div>
+              ) : lowAttendanceStudents.length === 0 ? (
                 <p className="py-2 text-center text-xs text-emerald-600 font-medium">
                   Great job! All students are currently above 75%.
                 </p>

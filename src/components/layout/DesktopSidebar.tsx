@@ -47,10 +47,21 @@ export const DesktopSidebar: React.FC = () => {
             {classProfile.semester} • {classProfile.section}
           </p>
           <div className="mt-2.5 flex items-center gap-2 border-t border-[#0878D1]/10 pt-2 text-[11px] text-slate-600 dark:border-[#0878D1]/20 dark:text-slate-300">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span className="truncate">
-              Shared with <strong className="font-semibold">{coRep.fullName}</strong>
-            </span>
+            {coRep.id && !coRep.id.startsWith('unassigned') ? (
+              <>
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="truncate">
+                  Shared with <strong className="font-semibold">{coRep.fullName}</strong>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="h-2 w-2 rounded-full bg-slate-400" />
+                <span className="truncate text-slate-500 dark:text-slate-400">
+                  Co-Rep: Awaiting Appointment
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>

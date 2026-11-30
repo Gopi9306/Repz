@@ -1,69 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { ReminderCategory, ReminderItem, ReminderPriority } from '../types';
-import { getTodayDateIST } from '../utils/retentionUtils';
 
 const REMINDERS_STORAGE_KEY = 'repz_reminders_';
-
-/**
- * Baseline initial reminders categorized into the 4 required types:
- * 1. Assignments
- * 2. Examinations
- * 3. Submissions
- * 4. College Events
- * (Used ONLY when Supabase is completely unconfigured in offline preview)
- */
-function getInitialReminders(classId: string): ReminderItem[] {
-  const today = getTodayDateIST();
-  const [y, m, d] = today.split('-').map(Number);
-
-  const getFutureDate = (plusDays: number) => {
-    const dt = new Date(Date.UTC(y, m - 1, d));
-    dt.setUTCDate(dt.getUTCDate() + plusDays);
-    return dt.toISOString().split('T')[0];
-  };
-
-  return [
-    {
-      id: 'rem-01',
-      classId,
-      title: 'Operating Systems Assignment 3 Submission',
-      description: 'Collect CPU scheduling simulation reports in LH-302 before 04:00 PM.',
-      dueDate: getFutureDate(1),
-      dueTime: '04:00 PM',
-      dueDateLabel: 'Tomorrow',
-      category: 'Assignments',
-      priority: 'high',
-      completed: false,
-      assignedToRepId: 'both',
-    },
-    {
-      id: 'rem-02',
-      classId,
-      title: 'DBMS Mid-Semester Lab Examination',
-      description: 'Batch A & B SQL practical assessment in Lab-2. Verify system access.',
-      dueDate: getFutureDate(3),
-      dueTime: '09:30 AM',
-      dueDateLabel: 'In 3 days',
-      category: 'Examinations',
-      priority: 'high',
-      completed: false,
-      assignedToRepId: 'both',
-    },
-    {
-      id: 'rem-03',
-      classId,
-      title: 'Inter-College Hackathon Registration Deadline',
-      description: 'Submit compiled list of participating class teams to HOD office.',
-      dueDate: getFutureDate(4),
-      dueTime: '05:00 PM',
-      dueDateLabel: 'In 4 days',
-      category: 'College Events',
-      priority: 'normal',
-      completed: false,
-      assignedToRepId: 'rep-1',
-    },
-  ];
-}
 
 export const remindersService = {
   /**
@@ -113,17 +51,16 @@ export const remindersService = {
     const cached = localStorage.getItem(`${REMINDERS_STORAGE_KEY}${classId}`);
     if (cached) {
       try {
-        return JSON.parse(cached);
+        const parsed: ReminderItem[] = JSON.parse(cached);
+        // Purge legacy demo reminders if present
+        if (parsed.some((r) => r.id?.startsWith('rem-0') || r.title?.includes('Operating Systems Assignment 3'))) {
+          localStorage.removeItem(`${REMINDERS_STORAGE_KEY}${classId}`);
+        } else {
+          return parsed;
+        }
       } catch {
         // ignore
       }
-    }
-
-    // Only inject mock reminders if Supabase is completely unconfigured
-    if (!isSupabaseConfigured) {
-      const initial = getInitialReminders(classId);
-      localStorage.setItem(`${REMINDERS_STORAGE_KEY}${classId}`, JSON.stringify(initial));
-      return initial;
     }
 
     return [];

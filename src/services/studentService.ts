@@ -1,6 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { CustomColumn, Student } from '../types';
-import { MOCK_STUDENTS } from '../data/mockData';
 
 const LOCAL_STORAGE_STUDENTS_KEY = 'repz_students_cache_';
 const LOCAL_STORAGE_COLS_KEY = 'repz_custom_columns_';
@@ -11,21 +10,6 @@ export const DEFAULT_CUSTOM_COLUMNS: CustomColumn[] = [
   { id: 'col-2', name: 'Elective Track', key: 'elective_track', dataType: 'text' },
   { id: 'col-3', name: 'Residence', key: 'residence', dataType: 'text' },
 ];
-
-/**
- * Normalizes initial mock students to include extraData (only used in offline/preview mode when Supabase is unconfigured)
- */
-function getInitialMockStudents(classId: string): Student[] {
-  return MOCK_STUDENTS.map((s, idx) => ({
-    ...s,
-    classId,
-    extraData: {
-      lab_batch: idx % 2 === 0 ? 'Batch A' : 'Batch B',
-      elective_track: idx % 3 === 0 ? 'AI & Machine Learning' : idx % 3 === 1 ? 'Cyber Security' : 'Cloud Computing',
-      residence: idx % 4 === 0 ? 'Hostel - Block C' : 'Day Scholar',
-    },
-  }));
-}
 
 export const studentService = {
   /**
@@ -203,17 +187,16 @@ export const studentService = {
     const saved = localStorage.getItem(LOCAL_STORAGE_STUDENTS_KEY + classId);
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed: Student[] = JSON.parse(saved);
+        // Purge legacy demo mock students if present in cache
+        if (parsed.some((s) => s.id?.startsWith('stu-0') || s.registerNumber?.startsWith('REG240'))) {
+          localStorage.removeItem(LOCAL_STORAGE_STUDENTS_KEY + classId);
+        } else {
+          return parsed;
+        }
       } catch {
         // ignore
       }
-    }
-
-    // Only inject initial mock students if Supabase is NOT configured (pure local preview)
-    if (!isSupabaseConfigured) {
-      const initial = getInitialMockStudents(classId);
-      localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(initial));
-      return initial;
     }
 
     return [];

@@ -5,75 +5,10 @@ import {
 } from '../types';
 import {
   getRetentionCutoffDateIST,
-  getTodayDateIST,
   isWithinRetentionWindow,
 } from '../utils/retentionUtils';
 
 const ATTENDANCE_SESSIONS_STORAGE_KEY = 'repz_attendance_sessions_';
-
-/**
- * Generates sample records strictly within the last 7 days of Asia/Kolkata date
- * (Used ONLY in offline / unconfigured local preview mode)
- */
-function getInitialAttendanceRecords(classId: string): AttendanceSessionRecord[] {
-  const today = getTodayDateIST();
-  const [y, m, d] = today.split('-').map(Number);
-
-  const daysAgo = (n: number) => {
-    const dt = new Date(Date.UTC(y, m - 1, d));
-    dt.setUTCDate(dt.getUTCDate() - n);
-    return dt.toISOString().split('T')[0];
-  };
-
-  const records: AttendanceSessionRecord[] = [
-    {
-      id: 'hist-01',
-      classId,
-      date: daysAgo(0),
-      dayOrderCode: 'A',
-      periodNumber: 1,
-      timeRange: '09:00 AM – 09:50 AM',
-      subjectCode: 'CS501',
-      subjectName: 'Operating Systems',
-      room: 'LH-302',
-      totalStudents: 16,
-      presentCount: 14,
-      absentCount: 2,
-      markedByRepId: 'rep-1',
-      markedByRepName: 'Aarav Menon',
-      markedAt: `${daysAgo(0)}T09:12:00Z`,
-      updatedAt: `${daysAgo(0)}T09:12:00Z`,
-      absentStudentIds: ['stu-05', 'stu-14'],
-      presentStudentIds: [],
-      studentStatuses: { 'stu-05': 'absent', 'stu-14': 'absent' },
-      synced: true,
-    },
-    {
-      id: 'hist-02',
-      classId,
-      date: daysAgo(0),
-      dayOrderCode: 'A',
-      periodNumber: 2,
-      timeRange: '10:00 AM – 10:50 AM',
-      subjectCode: 'CS502',
-      subjectName: 'Database Management Systems',
-      room: 'LH-302',
-      totalStudents: 16,
-      presentCount: 15,
-      absentCount: 1,
-      markedByRepId: 'rep-2',
-      markedByRepName: 'Priya Nair',
-      markedAt: `${daysAgo(0)}T10:15:00Z`,
-      updatedAt: `${daysAgo(0)}T10:15:00Z`,
-      absentStudentIds: ['stu-03'],
-      presentStudentIds: [],
-      studentStatuses: { 'stu-03': 'absent' },
-      synced: true,
-    },
-  ];
-
-  return records;
-}
 
 export const attendanceService = {
   /**
@@ -157,16 +92,20 @@ export const attendanceService = {
 
     // LocalStorage fallback for offline / unconfigured environments
     const cached = localStorage.getItem(`${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`);
-    let list: AttendanceSessionRecord[];
+    let list: AttendanceSessionRecord[] = [];
 
     if (cached) {
       try {
-        list = JSON.parse(cached);
+        const parsed: AttendanceSessionRecord[] = JSON.parse(cached);
+        // Purge legacy demo sessions if found
+        if (parsed.some((s) => s.id?.startsWith('hist-0') || s.markedByRepName?.includes('Aarav') || s.markedByRepName?.includes('Priya'))) {
+          localStorage.removeItem(`${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`);
+        } else {
+          list = parsed;
+        }
       } catch {
-        list = !isSupabaseConfigured ? getInitialAttendanceRecords(classId) : [];
+        list = [];
       }
-    } else {
-      list = !isSupabaseConfigured ? getInitialAttendanceRecords(classId) : [];
     }
 
     const prunedList = list.filter((item) => isWithinRetentionWindow(item.date, 7));
