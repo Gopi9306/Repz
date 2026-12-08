@@ -14,6 +14,7 @@ export const MobileBottomNav: React.FC = () => {
   const primaryItems = NAV_ITEMS.filter((item) => PRIMARY_MOBILE_PATHS.includes(item.path));
   const secondaryItems = NAV_ITEMS.filter((item) => !PRIMARY_MOBILE_PATHS.includes(item.path));
   const isMoreActive = secondaryItems.some((item) => location.pathname === item.path);
+  const hasCoRep = Boolean(coRep.id && !coRep.id.startsWith('unassigned'));
 
   return (
     <>
@@ -97,11 +98,13 @@ export const MobileBottomNav: React.FC = () => {
               <Users2 className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {activeRep.fullName} &amp; {coRep.fullName}
+              <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                {hasCoRep ? `${activeRep.fullName} & ${coRep.fullName}` : activeRep.fullName}
               </p>
-              <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                2 Representatives sharing {classProfile.classCode}
+              <p className="truncate text-[11px] text-slate-600 dark:text-slate-300">
+                {hasCoRep
+                  ? `2 Representatives sharing ${classProfile.classCode}`
+                  : `Primary Rep for ${classProfile.classCode} • Awaiting Co-Rep`}
               </p>
             </div>
           </div>

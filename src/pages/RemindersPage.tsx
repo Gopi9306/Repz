@@ -9,10 +9,8 @@ import {
   Edit2,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   Users2,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -24,6 +22,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
+import { SearchBar } from '../components/ui/SearchBar';
 import { Toast } from '../components/ui/Toast';
 
 type ViewTab = 'upcoming' | 'completed' | 'all';
@@ -270,22 +269,22 @@ export const RemindersPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Top Header & Actions */}
-      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 p-4 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
+      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
+          <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-xs">
               <Bell className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
                   Class Reminders &amp; Calendar
                 </h2>
                 <Badge variant="primary">{classProfile.classCode}</Badge>
                 <Badge variant="success" dot>
-                  2 Reps Shared
+                  Shared Sync
                 </Badge>
               </div>
               <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
@@ -294,11 +293,11 @@ export const RemindersPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
             <button
               type="button"
               onClick={loadReminders}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
               title="Refresh reminders"
             >
               <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
@@ -317,147 +316,136 @@ export const RemindersPage: React.FC = () => {
       </Card>
 
       {/* Tabs & Search Filter Bar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-[#111B27]">
-        {/* Search */}
-        <div className="relative flex-1 sm:max-w-md">
-          <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-slate-800 dark:bg-[#111B27]">
+          {/* Search */}
+          <SearchBar
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={setSearchQuery}
             placeholder="Search reminders by title or description..."
-            className="h-10 w-full rounded-full border border-slate-200 bg-slate-50/80 pr-9 pl-10 text-xs text-slate-900 placeholder-slate-400 focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-100"
+            className="flex-1 sm:max-w-md"
           />
-          {searchQuery && (
+
+          {/* View Tabs: Upcoming vs Completed */}
+          <div className="inline-flex h-10 shrink-0 items-center self-start rounded-full border border-slate-200 bg-slate-100 p-0.5 sm:self-center dark:border-slate-800 dark:bg-[#0E1621]">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute top-2.5 right-3 text-slate-400 hover:text-slate-600"
+              onClick={() => setActiveTab('upcoming')}
+              className={`h-9 rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'upcoming'
+                  ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+              }`}
             >
-              <X className="h-4 w-4" />
+              Upcoming ({reminders.filter((r) => !r.completed).length})
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('completed')}
+              className={`h-9 rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'completed'
+                  ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+              }`}
+            >
+              Completed ({reminders.filter((r) => r.completed).length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('all')}
+              className={`h-9 rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'all'
+                  ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+              }`}
+            >
+              All ({reminders.length})
+            </button>
+          </div>
         </div>
 
-        {/* View Tabs: Upcoming vs Completed */}
-        <div className="flex rounded-full border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-[#0E1621]">
+        {/* 4 Category Filter Pills */}
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
           <button
             type="button"
-            onClick={() => setActiveTab('upcoming')}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === 'upcoming'
-                ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+            onClick={() => setSelectedCategory('all')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              selectedCategory === 'all'
+                ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
+                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
             }`}
           >
-            Upcoming ({reminders.filter((r) => !r.completed).length})
+            All Categories
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveTab('completed')}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === 'completed'
-                ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+            onClick={() => setSelectedCategory('Assignments')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              selectedCategory === 'Assignments'
+                ? 'bg-[#0878D1] text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-[#005A9E] hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-[#7CC4FA]'
             }`}
           >
-            Completed ({reminders.filter((r) => r.completed).length})
+            Assignments ({reminders.filter((r) => r.category === 'Assignments').length})
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveTab('all')}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === 'all'
-                ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+            onClick={() => setSelectedCategory('Examinations')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              selectedCategory === 'Examinations'
+                ? 'bg-red-600 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-red-600 hover:bg-red-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-red-400'
             }`}
           >
-            All ({reminders.length})
+            Examinations ({reminders.filter((r) => r.category === 'Examinations').length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('Submissions')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              selectedCategory === 'Submissions'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-amber-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-amber-400'
+            }`}
+          >
+            Submissions ({reminders.filter((r) => r.category === 'Submissions').length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('College Events')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              selectedCategory === 'College Events'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-emerald-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-emerald-400'
+            }`}
+          >
+            College Events ({reminders.filter((r) => r.category === 'College Events').length})
           </button>
         </div>
-      </div>
-
-      {/* 4 Category Filter Pills */}
-      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('all')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            selectedCategory === 'all'
-              ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
-          }`}
-        >
-          All Categories
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('Assignments')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            selectedCategory === 'Assignments'
-              ? 'bg-[#0878D1] text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-[#005A9E] hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-[#7CC4FA]'
-          }`}
-        >
-          Assignments ({reminders.filter((r) => r.category === 'Assignments').length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('Examinations')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            selectedCategory === 'Examinations'
-              ? 'bg-red-600 text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-red-600 hover:bg-red-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-red-400'
-          }`}
-        >
-          Examinations ({reminders.filter((r) => r.category === 'Examinations').length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('Submissions')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            selectedCategory === 'Submissions'
-              ? 'bg-amber-600 text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-amber-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-amber-400'
-          }`}
-        >
-          Submissions ({reminders.filter((r) => r.category === 'Submissions').length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('College Events')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            selectedCategory === 'College Events'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-emerald-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-emerald-400'
-          }`}
-        >
-          College Events ({reminders.filter((r) => r.category === 'College Events').length})
-        </button>
       </div>
 
       {/* Reminders List (WhatsApp clean card style) */}
       <Card padding="none" className="overflow-hidden">
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {reminders.length === 0 ? (
-            <div className="p-12 text-center">
-              <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
-              <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+            <div className="px-5 py-12 text-center">
+              <Bell className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+              <p className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
                 No reminders created yet
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
                 Create reminders for upcoming assignments, examinations, submissions, and college events.
               </p>
               <Button
                 size="sm"
                 variant="primary"
-                className="mt-3.5"
+                className="mt-4"
                 onClick={() => setCreateModalOpen(true)}
                 leftIcon={<Plus className="h-4 w-4" />}
               >
@@ -465,9 +453,9 @@ export const RemindersPage: React.FC = () => {
               </Button>
             </div>
           ) : filteredReminders.length === 0 ? (
-            <div className="p-12 text-center">
+            <div className="px-5 py-12 text-center">
               <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
-              <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+              <p className="mt-2.5 text-sm font-semibold text-slate-800 dark:text-slate-200">
                 No reminders match your filter
               </p>
               <p className="mt-1 text-xs text-slate-500">
@@ -640,7 +628,7 @@ export const RemindersPage: React.FC = () => {
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="repz-label">
               Title <span className="text-red-500">*</span>
             </label>
             <input
@@ -649,34 +637,30 @@ export const RemindersPage: React.FC = () => {
               placeholder="e.g. Operating Systems Lab Assignment 2"
               value={formData.title}
               onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+              className="repz-input"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Description
-            </label>
+            <label className="repz-label">Description</label>
             <textarea
               rows={3}
               placeholder="Detailed instructions, submission venue, or requirements..."
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+              className="repz-textarea"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Category
-              </label>
+              <label className="repz-label">Category</label>
               <select
                 value={formData.category}
                 onChange={(e) =>
                   setFormData({ ...formData, category: e.target.value as ReminderCategory })
                 }
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               >
                 <option value="Assignments">Assignments</option>
                 <option value="Examinations">Examinations</option>
@@ -686,15 +670,13 @@ export const RemindersPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Priority
-              </label>
+              <label className="repz-label">Priority</label>
               <select
                 value={formData.priority}
                 onChange={(e) =>
                   setFormData({ ...formData, priority: e.target.value as ReminderPriority })
                 }
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               >
                 <option value="normal">Normal</option>
                 <option value="high">High Priority</option>
@@ -704,40 +686,34 @@ export const RemindersPage: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Due Date
-              </label>
+              <label className="repz-label">Due Date</label>
               <input
                 type="date"
                 required
                 value={formData.dueDate}
                 onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Due Time
-              </label>
+              <label className="repz-label">Due Time</label>
               <input
                 type="text"
                 placeholder="05:00 PM"
                 value={formData.dueTime}
                 onChange={(e) => setFormData({ ...formData, dueTime: e.target.value })}
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Assigned Representative
-            </label>
+            <label className="repz-label">Assigned Representative</label>
             <select
               value={formData.assignedToRepId}
               onChange={(e) => setFormData({ ...formData, assignedToRepId: e.target.value })}
-              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+              className="repz-input"
             >
               <option value="both">Both Representatives</option>
               <option value={activeRep.id}>{activeRep.fullName} (Active Rep)</option>
@@ -745,7 +721,7 @@ export const RemindersPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button
               type="button"
               variant="outline"

@@ -11,10 +11,8 @@ import {
   Info,
   MapPin,
   RefreshCw,
-  Search,
   UserCheck,
   UserX,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -32,6 +30,8 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
+import { SearchBar } from '../components/ui/SearchBar';
+import { StatTile } from '../components/ui/StatTile';
 
 type FilterScope = '7days' | 'today' | 'with-absentees' | 'mine' | 'corep';
 
@@ -216,17 +216,17 @@ export const AttendanceHistoryPage: React.FC = () => {
   }, [selectedSession, students]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* ========================================================================= */}
       {/* 1. SEVEN-DAY DATA RETENTION BANNER (ASIA/KOLKATA SERVER CRON POLICY)      */}
       {/* ========================================================================= */}
-      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 p-4 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
+      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
+          <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-xs">
               <History className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
                   7-Day Attendance History
@@ -246,14 +246,14 @@ export const AttendanceHistoryPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="hidden text-[11px] text-slate-500 sm:inline">
-              Server-side cron deletes records older than 7 days daily at 00:05 IST
+          <div className="flex shrink-0 items-center gap-2.5 self-start sm:self-center">
+            <span className="hidden text-[11px] text-slate-500 md:inline">
+              Daily cleanup at 00:05 IST
             </span>
             <button
               type="button"
               onClick={loadHistory}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
               title="Refresh attendance records"
             >
               <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
@@ -265,198 +265,173 @@ export const AttendanceHistoryPage: React.FC = () => {
       {/* ========================================================================= */}
       {/* 2. WEEKLY SUMMARY CARDS (Total classes, attendance rate, absentees)       */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-[#111B27]">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium">7-Day Sessions</span>
-            <CalendarDays className="h-4 w-4 text-[#0878D1]" />
-          </div>
-          <p className="mt-1.5 font-display text-2xl font-bold text-slate-900 dark:text-white">
-            {weeklySummary.totalClassesHeld}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-400">
-            Across {weeklySummary.activeDaysCount} teaching days
-          </p>
-        </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        <StatTile
+          label="7-Day Sessions"
+          value={weeklySummary.totalClassesHeld}
+          helper={`Across ${weeklySummary.activeDaysCount} teaching days`}
+          icon={<CalendarDays className="h-5 w-5" />}
+          tone="primary"
+        />
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-[#111B27]">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium">Class Average</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          </div>
-          <p className="mt-1.5 font-display text-2xl font-bold text-[#005A9E] dark:text-[#7CC4FA]">
-            {weeklySummary.avgAttendancePercentage}%
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-400">Past 7 days average</p>
-        </div>
+        <StatTile
+          label="Class Average"
+          value={sessions.length > 0 ? `${weeklySummary.avgAttendancePercentage}%` : '—'}
+          helper="Past 7 days average"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          tone="success"
+        />
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-[#111B27]">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium">Present Marks</span>
-            <UserCheck className="h-4 w-4 text-[#0878D1]" />
-          </div>
-          <p className="mt-1.5 font-display text-2xl font-bold text-slate-900 dark:text-white">
-            {weeklySummary.totalPresentMarks}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-400">Student attendances</p>
-        </div>
+        <StatTile
+          label="Present Marks"
+          value={weeklySummary.totalPresentMarks}
+          helper="Student attendances"
+          icon={<UserCheck className="h-5 w-5" />}
+          tone="primary"
+        />
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-[#111B27]">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium">Absentee Marks</span>
-            <UserX className="h-4 w-4 text-red-600" />
-          </div>
-          <p className="mt-1.5 font-display text-2xl font-bold text-red-600 dark:text-red-400">
-            {weeklySummary.totalAbsentMarks}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-400">Absences recorded</p>
-        </div>
+        <StatTile
+          label="Absentee Marks"
+          value={weeklySummary.totalAbsentMarks}
+          helper="Absences recorded"
+          icon={<UserX className="h-5 w-5" />}
+          tone="absent"
+        />
       </div>
 
       {/* ========================================================================= */}
       {/* 3. SEARCH & DATE / SUBJECT FILTERS                                        */}
       {/* ========================================================================= */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-[#111B27]">
-        {/* WhatsApp-style Search Input */}
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-slate-800 dark:bg-[#111B27]">
+          {/* WhatsApp-style Search Input */}
+          <SearchBar
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by subject, code, date, or absent student name/reg..."
-            className="h-10 w-full rounded-full border border-slate-200 bg-slate-50/80 pr-9 pl-10 text-xs text-slate-900 placeholder-slate-400 focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-100"
+            onChange={setSearchQuery}
+            placeholder="Search by subject, code, date, or absent student..."
+            className="flex-1"
           />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute top-2.5 right-3 text-slate-400 hover:text-slate-600"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
 
-        {/* Dropdown Filters: Date & Subject */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* 7-Day Date Filter */}
-          <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
-            <Calendar className="h-3.5 w-3.5 text-[#0878D1]" />
-            <select
-              value={selectedDateFilter}
-              onChange={(e) => setSelectedDateFilter(e.target.value)}
-              className="bg-transparent font-semibold text-[#0878D1] focus:outline-none dark:text-[#66B8FA]"
-            >
-              <option value="all">All 7 Days</option>
-              {retentionDates.map((dt) => (
-                <option key={dt} value={dt}>
-                  {dt === todayIST ? `Today (${dt})` : dt}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Dropdown Filters: Date & Subject */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 7-Day Date Filter */}
+            <div className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/70 px-3.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-[#0878D1]" />
+              <select
+                value={selectedDateFilter}
+                onChange={(e) => setSelectedDateFilter(e.target.value)}
+                className="max-w-[140px] bg-transparent font-semibold text-[#0878D1] focus:outline-none dark:text-[#66B8FA]"
+              >
+                <option value="all">All 7 Days</option>
+                {retentionDates.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt === todayIST ? `Today (${dt})` : dt}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* Subject Filter */}
-          <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
-            <BookOpen className="h-3.5 w-3.5 text-[#0878D1]" />
-            <select
-              value={selectedSubjectFilter}
-              onChange={(e) => setSelectedSubjectFilter(e.target.value)}
-              className="bg-transparent font-semibold text-[#0878D1] focus:outline-none dark:text-[#66B8FA]"
-            >
-              <option value="all">All Subjects</option>
-              {availableSubjects.map((sub) => (
-                <option key={sub.code} value={sub.code}>
-                  {sub.code} ({sub.name})
-                </option>
-              ))}
-            </select>
+            {/* Subject Filter */}
+            <div className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/70 px-3.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
+              <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#0878D1]" />
+              <select
+                value={selectedSubjectFilter}
+                onChange={(e) => setSelectedSubjectFilter(e.target.value)}
+                className="max-w-[160px] truncate bg-transparent font-semibold text-[#0878D1] focus:outline-none dark:text-[#66B8FA]"
+              >
+                <option value="all">All Subjects</option>
+                {availableSubjects.map((sub) => (
+                  <option key={sub.code} value={sub.code}>
+                    {sub.code} ({sub.name})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Quick Filter Scope Tabs (All 7 Days, Today, With Absentees, By Me, By Co-Rep) */}
-      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-        <button
-          type="button"
-          onClick={() => setFilterScope('7days')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            filterScope === '7days'
-              ? 'bg-[#0878D1] text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
-          }`}
-        >
-          All 7 Days ({sessions.length})
-        </button>
+        {/* Quick Filter Scope Tabs (All 7 Days, Today, With Absentees, By Me, By Co-Rep) */}
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
+          <button
+            type="button"
+            onClick={() => setFilterScope('7days')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              filterScope === '7days'
+                ? 'bg-[#0878D1] text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
+            }`}
+          >
+            All 7 Days ({sessions.length})
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setFilterScope('today')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            filterScope === 'today'
-              ? 'bg-[#0878D1] text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
-          }`}
-        >
-          Today ({sessions.filter((s) => s.date === todayIST).length})
-        </button>
+          <button
+            type="button"
+            onClick={() => setFilterScope('today')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              filterScope === 'today'
+                ? 'bg-[#0878D1] text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
+            }`}
+          >
+            Today ({sessions.filter((s) => s.date === todayIST).length})
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setFilterScope('with-absentees')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            filterScope === 'with-absentees'
-              ? 'bg-red-600 text-white shadow-xs'
-              : 'border border-slate-200 bg-white text-red-600 hover:bg-red-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-red-400'
-          }`}
-        >
-          With Absentees ({sessions.filter((s) => s.absentCount > 0).length})
-        </button>
+          <button
+            type="button"
+            onClick={() => setFilterScope('with-absentees')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              filterScope === 'with-absentees'
+                ? 'bg-red-600 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-red-600 hover:bg-red-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-red-400'
+            }`}
+          >
+            With Absentees ({sessions.filter((s) => s.absentCount > 0).length})
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setFilterScope('mine')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            filterScope === 'mine'
-              ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
-          }`}
-        >
-          By {activeRep.fullName.split(' ')[0]} (
-          {sessions.filter((s) => s.markedByRepId === activeRep.id).length})
-        </button>
+          <button
+            type="button"
+            onClick={() => setFilterScope('mine')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              filterScope === 'mine'
+                ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
+                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
+            }`}
+          >
+            By {activeRep.fullName.split(' ')[0]} (
+            {sessions.filter((s) => s.markedByRepId === activeRep.id).length})
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setFilterScope('corep')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-            filterScope === 'corep'
-              ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
-          }`}
-        >
-          By {coRep.fullName.split(' ')[0]} (
-          {sessions.filter((s) => s.markedByRepId === coRep.id).length})
-        </button>
+          <button
+            type="button"
+            onClick={() => setFilterScope('corep')}
+            className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              filterScope === 'corep'
+                ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
+                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400'
+            }`}
+          >
+            By {coRep.fullName.split(' ')[0]} (
+            {sessions.filter((s) => s.markedByRepId === coRep.id).length})
+          </button>
+        </div>
       </div>
 
       {/* ========================================================================= */}
       {/* 4. DATE-WISE ATTENDANCE LIST (WHATSAPP-INSPIRED STRUCTURED LIST)          */}
       {/* ========================================================================= */}
       {sessionsByDate.length === 0 ? (
-        <Card className="p-12 text-center">
-          <History className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
-          <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+        <Card className="px-5 py-12 text-center">
+          <History className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+          <p className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
             No attendance records found
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
             Either no sessions were marked or records older than 7 days have been automatically pruned.
           </p>
           <Button
             size="sm"
             variant="primary"
-            className="mt-3.5"
+            className="mt-4"
             onClick={() => navigate('/attendance')}
           >
             Mark Attendance Now
@@ -475,26 +450,24 @@ export const AttendanceHistoryPage: React.FC = () => {
             return (
               <Card key={dateGroup.date} padding="none" className="overflow-hidden">
                 {/* Date Header with Daily Summary Badge */}
-                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-3 sm:px-5 dark:border-slate-800 dark:bg-[#0E1621]">
+                <div className="flex flex-col gap-2.5 border-b border-slate-100 bg-slate-50/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-slate-800 dark:bg-[#0E1621]">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EAF4FC] text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF4FC] text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
                       <Calendar className="h-4 w-4" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                          {formatDateDisplayIST(dateGroup.date)}
-                        </span>
-                        {isToday && <Badge variant="primary">Today</Badge>}
-                        <span className="rounded-full bg-slate-200 px-2 py-0.2 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
-                          Day Order {dateGroup.sessions[0]?.dayOrderCode || 'A'}
-                        </span>
-                      </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                        {formatDateDisplayIST(dateGroup.date)}
+                      </span>
+                      {isToday && <Badge variant="primary">Today</Badge>}
+                      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                        Day Order {dateGroup.sessions[0]?.dayOrderCode || 'A'}
+                      </span>
                     </div>
                   </div>
 
                   {/* Daily Summary Counters */}
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="hidden text-slate-500 sm:inline">
                       {dateGroup.sessions.length} Period{dateGroup.sessions.length > 1 ? 's' : ''} •
                     </span>

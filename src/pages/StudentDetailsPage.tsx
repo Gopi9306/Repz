@@ -13,13 +13,11 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Search,
   Table as TableIcon,
   Trash2,
   Upload,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -36,6 +34,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
+import { SearchBar } from '../components/ui/SearchBar';
 import { Toast } from '../components/ui/Toast';
 
 type SortField = 'name' | 'registerNumber' | 'rollNumber' | 'attendancePercentage';
@@ -462,133 +461,122 @@ export const StudentDetailsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Top Action & Stats Bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#EAF4FC] text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
-            <Users className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                Student Directory
-              </h2>
-              <Badge variant="primary">{students.length} Enrolled</Badge>
+      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
+        <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-xs">
+              <Users className="h-5 w-5" />
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {classProfile.classCode} • Shared roster managed by both class representatives
-            </p>
-          </div>
-        </div>
-
-        {/* Action Buttons: Add, Import, Export, Manage Columns, Toggle View */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* View Mode Toggle */}
-          <div className="flex rounded-full border border-slate-200/80 bg-slate-100/80 p-0.5 dark:border-slate-800 dark:bg-[#0E1621]">
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              title="WhatsApp Contact List View"
-              className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === 'list'
-                  ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">List View</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('spreadsheet')}
-              title="Spreadsheet Quick Edit Mode"
-              className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === 'spreadsheet'
-                  ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <TableIcon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Spreadsheet</span>
-            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
+                  Student Directory
+                </h2>
+                <Badge variant="primary">{students.length} Enrolled</Badge>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-slate-600 dark:text-slate-300">
+                {classProfile.classCode} • Shared roster managed by class representatives
+              </p>
+            </div>
           </div>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setCustomColsModalOpen(true)}
-            leftIcon={<Columns className="h-3.5 w-3.5 text-[#0878D1]" />}
-          >
-            Columns ({customColumns.length})
-          </Button>
+          {/* Action Buttons: Add, Import, Export, Manage Columns, Toggle View */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* View Mode Toggle */}
+            <div className="inline-flex h-9 items-center rounded-full border border-slate-200/80 bg-slate-100/80 p-0.5 dark:border-slate-800 dark:bg-[#0E1621]">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                title="WhatsApp Contact List View"
+                className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">List View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('spreadsheet')}
+                title="Spreadsheet Quick Edit Mode"
+                className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all cursor-pointer ${
+                  viewMode === 'spreadsheet'
+                    ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <TableIcon className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Spreadsheet</span>
+              </button>
+            </div>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setImportModalOpen(true)}
-            leftIcon={<Upload className="h-3.5 w-3.5 text-[#0878D1]" />}
-          >
-            Import
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCustomColsModalOpen(true)}
+              leftIcon={<Columns className="h-3.5 w-3.5 text-[#0878D1]" />}
+            >
+              Columns ({customColumns.length})
+            </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => exportStudentsToExcel(processedStudents, customColumns, classProfile.classCode)}
-            leftIcon={<Download className="h-3.5 w-3.5 text-emerald-600" />}
-          >
-            Export
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setImportModalOpen(true)}
+              leftIcon={<Upload className="h-3.5 w-3.5 text-[#0878D1]" />}
+            >
+              Import
+            </Button>
 
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              setFormError(null);
-              setNewStudentData({
-                registerNumber: '',
-                name: '',
-                rollNumber: '',
-                email: '',
-                phone: '',
-                extraData: {},
-              });
-              setAddModalOpen(true);
-            }}
-            leftIcon={<UserPlus className="h-3.5 w-3.5" />}
-          >
-            Add Student
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => exportStudentsToExcel(processedStudents, customColumns, classProfile.classCode)}
+              leftIcon={<Download className="h-3.5 w-3.5 text-emerald-600" />}
+            >
+              Export
+            </Button>
+
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setFormError(null);
+                setNewStudentData({
+                  registerNumber: '',
+                  name: '',
+                  rollNumber: '',
+                  email: '',
+                  phone: '',
+                  extraData: {},
+                });
+                setAddModalOpen(true);
+              }}
+              leftIcon={<UserPlus className="h-3.5 w-3.5" />}
+            >
+              Add Student
+            </Button>
+          </div>
         </div>
-      </div>
+      </Card>
 
       {/* WhatsApp Search Bar & Filter Options */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-[#111B27]">
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-slate-800 dark:bg-[#111B27]">
         {/* Rounded WhatsApp-inspired Search Bar */}
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search student by name, register number, roll no, or batch..."
-            className="h-10 w-full rounded-full border border-slate-200 bg-slate-50/80 pr-10 pl-10 text-xs text-slate-900 placeholder-slate-400 focus:border-[#0878D1] focus:bg-white focus:ring-2 focus:ring-[#0878D1]/10 focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-100 dark:placeholder-slate-500"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute top-2.5 right-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+        <SearchBar
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search student by name, register number, roll no, or batch..."
+          className="flex-1"
+        />
 
         {/* Sort & Quick Filter Pill Drops */}
-        <div className="flex items-center gap-2 overflow-x-auto">
-          <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/70 px-3.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
             <span className="font-medium text-slate-500">Sort:</span>
             <select
               value={sortField}
@@ -618,10 +606,10 @@ export const StudentDetailsPage: React.FC = () => {
           <button
             type="button"
             onClick={loadData}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0878D1] dark:border-slate-700 dark:text-slate-400 dark:hover:bg-[#172434] cursor-pointer"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-[#0878D1] dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-400 dark:hover:bg-[#172434] cursor-pointer"
             title="Refresh list from Supabase"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
@@ -630,7 +618,7 @@ export const StudentDetailsPage: React.FC = () => {
       {viewMode === 'list' ? (
         /* WHATSAPP-INSPIRED CONTACT LIST */
         <Card padding="none" className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5 text-xs font-semibold text-slate-500 sm:px-5 dark:border-slate-800 dark:text-slate-400">
             <span>
               Showing {processedStudents.length} of {students.length} Students
             </span>
@@ -639,7 +627,7 @@ export const StudentDetailsPage: React.FC = () => {
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {students.length === 0 ? (
-              <div className="px-5 py-14 text-center">
+              <div className="px-5 py-12 text-center">
                 <Users className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
                 <p className="mt-3 text-base font-bold text-slate-800 dark:text-slate-100">
                   No students added yet
@@ -669,7 +657,7 @@ export const StudentDetailsPage: React.FC = () => {
             ) : processedStudents.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <Users className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
-                <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                <p className="mt-2.5 text-sm font-semibold text-slate-800 dark:text-slate-200">
                   No students match your search
                 </p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -683,7 +671,7 @@ export const StudentDetailsPage: React.FC = () => {
                   <div
                     key={stu.id}
                     onClick={() => setViewStudent(stu)}
-                    className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-slate-50/90 sm:px-5 dark:hover:bg-[#172434]/60 cursor-pointer"
+                    className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/90 sm:px-5 dark:hover:bg-[#172434]/60 cursor-pointer"
                   >
                     {/* Left: Avatar + Names & Register Numbers */}
                     <div className="flex min-w-0 items-center gap-3.5">
@@ -765,8 +753,8 @@ export const StudentDetailsPage: React.FC = () => {
       ) : (
         /* SPREADSHEET-STYLE QUICK EDITING INTERFACE */
         <Card padding="none" className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-[#0E1621]">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+          <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3 sm:px-5 dark:border-slate-800 dark:bg-[#0E1621]">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
               <FileSpreadsheet className="h-4 w-4 text-[#0878D1]" />
               <span>Spreadsheet Mode — Edit cells directly and save batch</span>
               {Object.keys(spreadsheetEdits).length > 0 && (
@@ -960,7 +948,7 @@ export const StudentDetailsPage: React.FC = () => {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="repz-label">
                 Register Number <span className="text-red-500">*</span>
               </label>
               <input
@@ -974,13 +962,13 @@ export const StudentDetailsPage: React.FC = () => {
                     registerNumber: e.target.value.toUpperCase(),
                   })
                 }
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-xs uppercase focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input font-mono uppercase"
               />
-              <span className="text-[10px] text-slate-400">Unique ID per student in class</span>
+              <span className="mt-1 block text-[10px] text-slate-400">Unique ID per student in class</span>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="repz-label">
                 Student Name <span className="text-red-500">*</span>
               </label>
               <input
@@ -991,16 +979,14 @@ export const StudentDetailsPage: React.FC = () => {
                 onChange={(e) =>
                   setNewStudentData({ ...newStudentData, name: e.target.value })
                 }
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Roll Number
-              </label>
+              <label className="repz-label">Roll Number</label>
               <input
                 type="text"
                 placeholder="24CS099"
@@ -1008,13 +994,11 @@ export const StudentDetailsPage: React.FC = () => {
                 onChange={(e) =>
                   setNewStudentData({ ...newStudentData, rollNumber: e.target.value })
                 }
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                College Email
-              </label>
+              <label className="repz-label">College Email</label>
               <input
                 type="email"
                 placeholder="student@college.edu"
@@ -1022,13 +1006,11 @@ export const StudentDetailsPage: React.FC = () => {
                 onChange={(e) =>
                   setNewStudentData({ ...newStudentData, email: e.target.value })
                 }
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Phone Number
-              </label>
+              <label className="repz-label">Phone Number</label>
               <input
                 type="tel"
                 placeholder="+91 98450 00000"
@@ -1036,23 +1018,21 @@ export const StudentDetailsPage: React.FC = () => {
                 onChange={(e) =>
                   setNewStudentData({ ...newStudentData, phone: e.target.value })
                 }
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
           </div>
 
           {/* Dynamic Custom Column Fields */}
           {customColumns.length > 0 && (
-            <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-              <p className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <div className="border-t border-slate-100 pt-3.5 dark:border-slate-800">
+              <p className="mb-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Custom Class Attributes
               </p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {customColumns.map((col) => (
                   <div key={col.id}>
-                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {col.name}
-                    </label>
+                    <label className="repz-label">{col.name}</label>
                     <input
                       type="text"
                       placeholder={`Enter ${col.name}...`}
@@ -1066,7 +1046,7 @@ export const StudentDetailsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                      className="repz-input"
                     />
                   </div>
                 ))}
@@ -1074,7 +1054,7 @@ export const StudentDetailsPage: React.FC = () => {
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>
               Cancel
             </Button>
@@ -1105,7 +1085,7 @@ export const StudentDetailsPage: React.FC = () => {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="repz-label">
                   Register Number <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1118,12 +1098,12 @@ export const StudentDetailsPage: React.FC = () => {
                       registerNumber: e.target.value.toUpperCase(),
                     })
                   }
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-xs uppercase focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                  className="repz-input font-mono uppercase"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="repz-label">
                   Student Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -1131,65 +1111,57 @@ export const StudentDetailsPage: React.FC = () => {
                   required
                   value={editStudent.name}
                   onChange={(e) => setEditStudent({ ...editStudent, name: e.target.value })}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                  className="repz-input"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Roll Number
-                </label>
+                <label className="repz-label">Roll Number</label>
                 <input
                   type="text"
                   value={editStudent.rollNumber || ''}
                   onChange={(e) =>
                     setEditStudent({ ...editStudent, rollNumber: e.target.value })
                   }
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                  className="repz-input"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Email
-                </label>
+                <label className="repz-label">Email</label>
                 <input
                   type="email"
                   value={editStudent.email || ''}
                   onChange={(e) =>
                     setEditStudent({ ...editStudent, email: e.target.value })
                   }
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                  className="repz-input"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Phone
-                </label>
+                <label className="repz-label">Phone</label>
                 <input
                   type="tel"
                   value={editStudent.phone || ''}
                   onChange={(e) =>
                     setEditStudent({ ...editStudent, phone: e.target.value })
                   }
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                  className="repz-input"
                 />
               </div>
             </div>
 
             {/* Custom columns */}
             {customColumns.length > 0 && (
-              <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-                <p className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                <p className="mb-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Custom Class Attributes
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {customColumns.map((col) => (
                     <div key={col.id}>
-                      <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        {col.name}
-                      </label>
+                      <label className="repz-label">{col.name}</label>
                       <input
                         type="text"
                         value={String(editStudent.extraData?.[col.key] || '')}
@@ -1202,7 +1174,7 @@ export const StudentDetailsPage: React.FC = () => {
                             },
                           })
                         }
-                        className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                        className="repz-input"
                       />
                     </div>
                   ))}
@@ -1210,7 +1182,7 @@ export const StudentDetailsPage: React.FC = () => {
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
               <Button type="button" variant="outline" onClick={() => setEditStudent(null)}>
                 Cancel
               </Button>
@@ -1358,7 +1330,7 @@ export const StudentDetailsPage: React.FC = () => {
               from the class roster.
             </p>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
               <Button variant="outline" onClick={() => setDeleteConfirmStudent(null)}>
                 Cancel
               </Button>
@@ -1420,24 +1392,24 @@ export const StudentDetailsPage: React.FC = () => {
             <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
               Create New Column
             </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-[11px] text-slate-500">Column Name</label>
+                <label className="repz-label">Column Name</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Lab Batch"
                   value={newColName}
                   onChange={(e) => setNewColName(e.target.value)}
-                  className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+                  className="repz-input bg-white dark:bg-[#111B27]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] text-slate-500">Data Type</label>
+                <label className="repz-label">Data Type</label>
                 <select
                   value={newColType}
                   onChange={(e) => setNewColType(e.target.value as CustomColumn['dataType'])}
-                  className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+                  className="repz-input bg-white dark:bg-[#111B27]"
                 >
                   <option value="text">Text</option>
                   <option value="number">Number</option>
@@ -1563,7 +1535,7 @@ export const StudentDetailsPage: React.FC = () => {
                 </table>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
                 <Button
                   type="button"
                   variant="outline"

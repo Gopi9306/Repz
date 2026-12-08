@@ -18,7 +18,6 @@ import {
   Layers,
   Plus,
   RefreshCw,
-  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -39,6 +38,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
+import { SearchBar } from '../components/ui/SearchBar';
 import { StatTile } from '../components/ui/StatTile';
 import { Toast } from '../components/ui/Toast';
 
@@ -432,8 +432,8 @@ export const AcademicCalendarPage: React.FC = () => {
       {/* 1. TOP HEADER & ACADEMIC YEAR SELECTOR                                     */}
       {/* ========================================================================= */}
       <Card className="overflow-hidden border-[#0878D1]/20 bg-gradient-to-br from-white via-white to-[#EAF4FC] dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/15">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="primary">Academic Calendar</Badge>
               {selectedCalendar?.status === 'active' ? (
@@ -455,17 +455,17 @@ export const AcademicCalendarPage: React.FC = () => {
             <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
               Dynamic Day-Order Calendar
             </h2>
-            <p className="text-xs text-slate-600 sm:text-sm dark:text-slate-300">
+            <p className="text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-slate-300">
               Upload and manage college day orders (A, B, C...) for each academic year without code changes.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             {/* Academic Year Switcher Dropdown */}
             <select
               value={selectedAYCode}
               onChange={(e) => handleSelectAcademicYear(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-xs focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+              className="h-10 rounded-full border border-slate-200 bg-white px-4 text-xs font-bold text-slate-800 shadow-xs focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
             >
               {academicYears.map((ay) => (
                 <option key={ay.id} value={ay.code}>
@@ -519,98 +519,86 @@ export const AcademicCalendarPage: React.FC = () => {
           tone="neutral"
         />
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-[#111B27]">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-              Needs Verification
-            </span>
-            <AlertCircle
-              className={`h-4.5 w-4.5 ${
-                uncertainEntriesCount > 0 ? 'text-amber-500' : 'text-emerald-500'
-              }`}
-            />
-          </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
+        <StatTile
+          label="Needs Verification"
+          value={
             <span
-              className={`font-display text-2xl font-bold ${
+              className={
                 uncertainEntriesCount > 0
                   ? 'text-amber-600 dark:text-amber-400'
                   : 'text-emerald-600 dark:text-emerald-400'
-              }`}
+              }
             >
               {uncertainEntriesCount}
             </span>
-            <span className="text-xs text-slate-400">uncertain entries</span>
-          </div>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-            {uncertainEntriesCount > 0
-              ? 'Resolve before activation'
-              : 'All day orders verified'}
-          </p>
-        </div>
+          }
+          helper={uncertainEntriesCount > 0 ? 'Resolve before activation' : 'All day orders verified'}
+          icon={<AlertCircle className="h-5 w-5" />}
+          tone={uncertainEntriesCount > 0 ? 'warning' : 'success'}
+        />
       </div>
 
       {/* ========================================================================= */}
       {/* 3. NAVIGATION TABS                                                        */}
       {/* ========================================================================= */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-3 border-b border-slate-200 lg:flex-row lg:items-center lg:justify-between dark:border-slate-800">
+        <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('entries')}
-            className={`flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'entries'
                 ? 'border-[#0878D1] text-[#0878D1] dark:text-[#66B8FA]'
                 : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            <Calendar className="h-4 w-4" />
+            <Calendar className="h-4 w-4 shrink-0" />
             <span>Date-Wise Day Orders ({calendarEntries.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('upload')}
-            className={`flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'upload'
                 ? 'border-[#0878D1] text-[#0878D1] dark:text-[#66B8FA]'
                 : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            <Upload className="h-4 w-4" />
-            <span>Upload Calendar (PDF / Excel / OCR)</span>
+            <Upload className="h-4 w-4 shrink-0" />
+            <span>Upload Calendar</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('overrides')}
-            className={`flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'overrides'
                 ? 'border-[#0878D1] text-[#0878D1] dark:text-[#66B8FA]'
                 : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            <Sparkles className="h-4 w-4" />
-            <span>Special Changes & Overrides ({overrides.length})</span>
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>Overrides ({overrides.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('history')}
-            className={`flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'history'
                 ? 'border-[#0878D1] text-[#0878D1] dark:text-[#66B8FA]'
                 : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            <History className="h-4 w-4" />
-            <span>Versions & Archives ({calendars.length})</span>
+            <History className="h-4 w-4 shrink-0" />
+            <span>Versions ({calendars.length})</span>
           </button>
         </div>
 
         {/* Current Active Calendar Badge & Activate Button */}
         {selectedCalendar && (
-          <div className="flex items-center gap-2 pb-2">
+          <div className="flex shrink-0 items-center gap-2 pb-2 lg:pb-1">
             <span className="text-xs text-slate-500 dark:text-slate-400">
               Viewing: <strong>v{selectedCalendar.version}</strong> ({selectedCalendar.status})
             </span>
@@ -637,77 +625,71 @@ export const AcademicCalendarPage: React.FC = () => {
       {activeTab === 'entries' && (
         <div className="space-y-4">
           {/* Controls: Search, Filters, and Uncertain Notice */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[220px]">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search date, day order, holiday..."
-                  className="w-full rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-9 text-xs text-slate-900 focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
-                />
-              </div>
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-slate-800 dark:bg-[#111B27]">
+            <SearchBar
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="Search date, day order, holiday..."
+              className="flex-1 sm:max-w-sm"
+            />
 
-              {/* Filter Pills */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setEntryFilter('all')}
-                  className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
-                    entryFilter === 'all'
-                      ? 'bg-[#0878D1] text-white'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-300'
-                  }`}
-                >
-                  All ({calendarEntries.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEntryFilter('uncertain')}
-                  className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
-                    entryFilter === 'uncertain'
-                      ? 'bg-amber-500 text-white'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-300'
-                  }`}
-                >
-                  Uncertain ({uncertainEntriesCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEntryFilter('working')}
-                  className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
-                    entryFilter === 'working'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-300'
-                  }`}
-                >
-                  Working Days
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEntryFilter('holidays')}
-                  className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
-                    entryFilter === 'holidays'
-                      ? 'bg-red-600 text-white'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-300'
-                  }`}
-                >
-                  Holidays (*)
-                </button>
-              </div>
+            {/* Filter Pills */}
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setEntryFilter('all')}
+                className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+                  entryFilter === 'all'
+                    ? 'bg-[#0878D1] text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300'
+                }`}
+              >
+                All ({calendarEntries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntryFilter('uncertain')}
+                className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+                  entryFilter === 'uncertain'
+                    ? 'bg-amber-500 text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300'
+                }`}
+              >
+                Uncertain ({uncertainEntriesCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntryFilter('working')}
+                className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+                  entryFilter === 'working'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300'
+                }`}
+              >
+                Working Days
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntryFilter('holidays')}
+                className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+                  entryFilter === 'holidays'
+                    ? 'bg-red-600 text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300'
+                }`}
+              >
+                Holidays (*)
+              </button>
             </div>
-
-            {uncertainEntriesCount > 0 && (
-              <div className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
-                <span>
-                  {uncertainEntriesCount} day order(s) require verification before activation.
-                </span>
-              </div>
-            )}
           </div>
+
+          {uncertainEntriesCount > 0 && (
+            <div className="flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800 sm:px-5 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+              <span>
+                {uncertainEntriesCount} day order(s) require verification before activation.
+              </span>
+            </div>
+          )}
 
           {/* Table Container */}
           <Card padding="none" className="overflow-hidden">
@@ -929,7 +911,7 @@ export const AcademicCalendarPage: React.FC = () => {
       {/* TAB 2: UPLOAD CALENDAR (PDF / EXCEL / OCR IMAGE)                          */}
       {/* ========================================================================= */}
       {activeTab === 'upload' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <Card>
             <div className="space-y-4">
               <div>
@@ -1167,7 +1149,7 @@ export const AcademicCalendarPage: React.FC = () => {
             {calendars.map((cal) => (
               <div
                 key={cal.id}
-                className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between transition-all ${
+                className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 transition-all ${
                   cal.status === 'active'
                     ? 'border-emerald-300 bg-emerald-50/30 dark:border-emerald-800/60 dark:bg-emerald-950/20'
                     : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]'
@@ -1259,10 +1241,10 @@ export const AcademicCalendarPage: React.FC = () => {
             Any previously active calendar for this academic year will be safely archived and preserved in history.
           </p>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               onClick={() => setActivateConfirmOpen(false)}
             >
               Cancel
@@ -1286,7 +1268,7 @@ export const AcademicCalendarPage: React.FC = () => {
       >
         <form onSubmit={handleSaveOverrideSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="repz-label">
               Override Date <span className="text-red-500">*</span>
             </label>
             <input
@@ -1294,15 +1276,13 @@ export const AcademicCalendarPage: React.FC = () => {
               required
               value={overrideDate}
               onChange={(e) => setOverrideDate(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
+              className="repz-input"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Override Type
-              </label>
+              <label className="repz-label">Override Type</label>
               <select
                 value={overrideType}
                 onChange={(e) => {
@@ -1310,7 +1290,7 @@ export const AcademicCalendarPage: React.FC = () => {
                   setOverrideType(t);
                   setOverrideIsHoliday(t === 'holiday');
                 }}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
+                className="repz-input"
               >
                 <option value="holiday">Holiday (Rain / Local)</option>
                 <option value="rescheduled_working_day">Rescheduled Working Day</option>
@@ -1320,14 +1300,12 @@ export const AcademicCalendarPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Day Order
-              </label>
+              <label className="repz-label">Day Order</label>
               <select
                 value={overrideDayOrder}
                 onChange={(e) => setOverrideDayOrder(e.target.value)}
                 disabled={overrideIsHoliday}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
+                className="repz-input disabled:opacity-50"
               >
                 <option value="A">Day Order A</option>
                 <option value="B">Day Order B</option>
@@ -1345,14 +1323,14 @@ export const AcademicCalendarPage: React.FC = () => {
                 type="checkbox"
                 checked={overrideIsHoliday}
                 onChange={(e) => setOverrideIsHoliday(e.target.checked)}
-                className="rounded-md border-slate-300 text-red-600 focus:ring-red-500"
+                className="h-4 w-4 rounded-md border-slate-300 text-red-600 focus:ring-red-500"
               />
               <span>Mark as Holiday (Disables regular attendance)</span>
             </label>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="repz-label">
               Reason / Circular Details <span className="text-red-500">*</span>
             </label>
             <input
@@ -1361,14 +1339,14 @@ export const AcademicCalendarPage: React.FC = () => {
               value={overrideReason}
               onChange={(e) => setOverrideReason(e.target.value)}
               placeholder="e.g., Heavy rain holiday declared by District Collector"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
+              className="repz-input"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               onClick={() => setOverrideModalOpen(false)}
             >
               Cancel

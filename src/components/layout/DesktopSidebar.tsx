@@ -9,6 +9,7 @@ import { NAV_ITEMS } from './navConfig';
 export const DesktopSidebar: React.FC = () => {
   const { activeRep, coRep, classProfile } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+  const hasCoRep = Boolean(coRep.id && !coRep.id.startsWith('unassigned'));
 
   return (
     <aside className="hidden lg:flex lg:w-72 lg:shrink-0 lg:flex-col border-r border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#111B27]">
@@ -40,7 +41,8 @@ export const DesktopSidebar: React.FC = () => {
               {classProfile.classCode}
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-[#111B27] dark:text-slate-300">
-              <Users2 className="h-3 w-3 text-[#0878D1]" />2 Reps
+              <Users2 className="h-3 w-3 text-[#0878D1]" />
+              {hasCoRep ? '2 Reps' : '1 Rep'}
             </span>
           </div>
           <p className="mt-0.5 truncate text-xs text-slate-600 dark:text-slate-300">

@@ -281,11 +281,11 @@ export const TimetableSetupPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Top Semester Selector & Management Header */}
       <Card className="border-[#0878D1]/15 bg-gradient-to-br from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/25 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="primary">{classProfile.classCode}</Badge>
               <Badge variant="success" dot>
@@ -295,23 +295,21 @@ export const TimetableSetupPage: React.FC = () => {
                 {activeSemester?.academicYear || '2026-2027'}
               </span>
             </div>
-            <div className="mt-1 flex items-center gap-2">
-              <h2 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
-                {activeSemester?.name || 'Semester Timetable'}
-              </h2>
-            </div>
+            <h2 className="mt-1.5 font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
+              {activeSemester?.name || 'Semester Timetable'}
+            </h2>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
               Configure once per semester • Select day order daily during attendance marking
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {/* Semester Dropdown Switcher */}
             {semesters.length > 1 && (
               <select
                 value={activeSemester?.id || ''}
                 onChange={(e) => loadSemesterData(e.target.value)}
-                className="h-9 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 shadow-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-200"
+                className="h-9 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 shadow-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-200"
               >
                 {semesters.map((sem) => (
                   <option key={sem.id} value={sem.id}>
@@ -352,7 +350,7 @@ export const TimetableSetupPage: React.FC = () => {
       </Card>
 
       {!activeSemester ? (
-        <Card className="p-12 text-center">
+        <Card className="px-5 py-12 text-center">
           <CalendarClock className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
           <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
             No Semester Configuration Available
@@ -373,65 +371,65 @@ export const TimetableSetupPage: React.FC = () => {
       ) : (
         <>
           {/* Day Order Horizontal Tabs (WhatsApp Android pill style) */}
-      <div className="flex flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs dark:border-slate-800 dark:bg-[#111B27]">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
-            <CalendarClock className="h-4 w-4 text-[#0878D1]" />
-            <span>Select Day Order to View or Edit Schedule:</span>
-          </div>
-          <span className="text-[11px] text-slate-400">
-            {activeSemester?.totalPeriodsPerDay || 5} Periods / Day
-          </span>
-        </div>
-
-        <div className="no-scrollbar flex gap-2 overflow-x-auto pt-1 pb-0.5">
-          {dayOrders.map((dOrder) => {
-            const isSelected = dOrder.code === selectedDayOrderCode;
-            return (
-              <button
-                key={dOrder.id}
-                type="button"
-                onClick={() => setSelectedDayOrderCode(dOrder.code)}
-                className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#0878D1] text-white shadow-xs'
-                    : 'border border-slate-200/80 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300 dark:hover:bg-[#172434]'
-                }`}
-              >
-                <span>{dOrder.name}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                    isSelected ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                  }`}
-                >
-                  {dOrder.code}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Periods List for the Selected Day Order */}
-      <Card padding="none" className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#EAF4FC] font-display text-xs font-extrabold text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
-              {currentDayOrder.code}
+          <Card>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <CalendarClock className="h-4 w-4 text-[#0878D1]" />
+                <span>Select Day Order to View or Edit Schedule</span>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                {activeSemester?.totalPeriodsPerDay || 5} Periods / Day
+              </span>
             </div>
-            <div>
-              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                {currentDayOrder.name} Schedule
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Click any period to modify subject or timing
-              </p>
+
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
+              {dayOrders.map((dOrder) => {
+                const isSelected = dOrder.code === selectedDayOrderCode;
+                return (
+                  <button
+                    key={dOrder.id}
+                    type="button"
+                    onClick={() => setSelectedDayOrderCode(dOrder.code)}
+                    className={`inline-flex h-8 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs font-bold transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0878D1] text-white shadow-xs'
+                        : 'border border-slate-200/80 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300 dark:hover:bg-[#172434]'
+                    }`}
+                  >
+                    <span>{dOrder.name}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                        isSelected ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {dOrder.code}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-          <Badge variant="primary">
-            {currentDaySlots.length} Periods Configured
-          </Badge>
-        </div>
+          </Card>
+
+          {/* Periods List for the Selected Day Order */}
+          <Card padding="none" className="overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EAF4FC] font-display text-xs font-extrabold text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
+                  {currentDayOrder.code}
+                </div>
+                <div>
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {currentDayOrder.name} Schedule
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Click any period to modify subject or timing
+                  </p>
+                </div>
+              </div>
+              <Badge variant="primary">
+                {currentDaySlots.length} Periods Configured
+              </Badge>
+            </div>
 
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {currentDaySlots.length === 0 ? (
@@ -513,7 +511,7 @@ export const TimetableSetupPage: React.FC = () => {
 
       {/* Complete Semester Timetable Matrix Grid (All Day Orders side by side) */}
       <Card padding="none" className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-[#0E1621]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-4 py-3.5 sm:px-5 dark:border-slate-800 dark:bg-[#0E1621]">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
             <FileSpreadsheet className="h-4 w-4 text-[#0878D1]" />
             <span>Complete Semester Timetable Matrix</span>
@@ -602,7 +600,7 @@ export const TimetableSetupPage: React.FC = () => {
         {editingSlot && (
           <form onSubmit={handleSaveSlot} className="space-y-4">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="repz-label">
                 Assigned Subject
               </label>
               <select
@@ -618,7 +616,7 @@ export const TimetableSetupPage: React.FC = () => {
                     sessionType: found?.sessionType,
                   });
                 }}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-100"
+                className="repz-input font-medium"
               >
                 <option value="">-- No Subject (Free Period) --</option>
                 {subjects.map((s) => (
@@ -631,37 +629,31 @@ export const TimetableSetupPage: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  Start Time
-                </label>
+                <label className="repz-label">Start Time</label>
                 <input
                   type="text"
                   value={editingSlot.startTime}
                   onChange={(e) =>
                     setEditingSlot({ ...editingSlot, startTime: e.target.value })
                   }
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                  className="repz-input"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  End Time
-                </label>
+                <label className="repz-label">End Time</label>
                 <input
                   type="text"
                   value={editingSlot.endTime}
                   onChange={(e) =>
                     setEditingSlot({ ...editingSlot, endTime: e.target.value })
                   }
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                  className="repz-input"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Classroom / Lab Venue
-              </label>
+              <label className="repz-label">Classroom / Lab Venue</label>
               <input
                 type="text"
                 value={editingSlot.room || ''}
@@ -669,11 +661,11 @@ export const TimetableSetupPage: React.FC = () => {
                   setEditingSlot({ ...editingSlot, room: e.target.value })
                 }
                 placeholder="e.g. LH-302 or Lab-1"
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
               <Button
                 type="button"
                 variant="outline"
@@ -766,9 +758,9 @@ export const TimetableSetupPage: React.FC = () => {
             <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
               {editingSubjectId ? 'Edit Subject' : 'Add New Subject'}
             </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-[11px] text-slate-500">Subject Code</label>
+                <label className="repz-label">Subject Code</label>
                 <input
                   type="text"
                   required
@@ -777,11 +769,11 @@ export const TimetableSetupPage: React.FC = () => {
                   onChange={(e) =>
                     setNewSubjectForm({ ...newSubjectForm, code: e.target.value.toUpperCase() })
                   }
-                  className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs uppercase focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27]"
+                  className="repz-input bg-white uppercase dark:bg-[#111B27]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] text-slate-500">Subject Name</label>
+                <label className="repz-label">Subject Name</label>
                 <input
                   type="text"
                   required
@@ -790,14 +782,14 @@ export const TimetableSetupPage: React.FC = () => {
                   onChange={(e) =>
                     setNewSubjectForm({ ...newSubjectForm, name: e.target.value })
                   }
-                  className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27]"
+                  className="repz-input bg-white dark:bg-[#111B27]"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-[11px] text-slate-500">Session Type</label>
+                <label className="repz-label">Session Type</label>
                 <select
                   value={newSubjectForm.sessionType}
                   onChange={(e) =>
@@ -806,7 +798,7 @@ export const TimetableSetupPage: React.FC = () => {
                       sessionType: e.target.value as Subject['sessionType'],
                     })
                   }
-                  className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27]"
+                  className="repz-input bg-white dark:bg-[#111B27]"
                 >
                   <option value="Lecture">Lecture</option>
                   <option value="Lab">Lab</option>
@@ -814,7 +806,7 @@ export const TimetableSetupPage: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] text-slate-500">Faculty / Teacher</label>
+                <label className="repz-label">Faculty / Teacher</label>
                 <input
                   type="text"
                   placeholder="Dr. Smith"
@@ -822,7 +814,7 @@ export const TimetableSetupPage: React.FC = () => {
                   onChange={(e) =>
                     setNewSubjectForm({ ...newSubjectForm, facultyName: e.target.value })
                   }
-                  className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27]"
+                  className="repz-input bg-white dark:bg-[#111B27]"
                 />
               </div>
             </div>
@@ -897,7 +889,7 @@ export const TimetableSetupPage: React.FC = () => {
           </div>
 
           {/* Add custom day order */}
-          <form onSubmit={handleAddDayOrder} className="flex gap-2">
+          <form onSubmit={handleAddDayOrder} className="flex items-center gap-2.5">
             <input
               type="text"
               required
@@ -905,9 +897,9 @@ export const TimetableSetupPage: React.FC = () => {
               placeholder="e.g. G"
               value={newDayOrderCode}
               onChange={(e) => setNewDayOrderCode(e.target.value.toUpperCase())}
-              className="h-9 w-24 rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs uppercase focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27]"
+              className="repz-input w-24 font-mono uppercase"
             />
-            <Button size="sm" type="submit" leftIcon={<Plus className="h-3.5 w-3.5" />}>
+            <Button size="md" type="submit" leftIcon={<Plus className="h-3.5 w-3.5" />}>
               Add Day Order
             </Button>
           </form>
@@ -925,9 +917,7 @@ export const TimetableSetupPage: React.FC = () => {
       >
         <form onSubmit={handleCreateSemester} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Semester Name
-            </label>
+            <label className="repz-label">Semester Name</label>
             <input
               type="text"
               required
@@ -936,15 +926,13 @@ export const TimetableSetupPage: React.FC = () => {
               onChange={(e) =>
                 setNewSemesterForm({ ...newSemesterForm, name: e.target.value })
               }
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+              className="repz-input"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Academic Year
-              </label>
+              <label className="repz-label">Academic Year</label>
               <input
                 type="text"
                 required
@@ -953,13 +941,11 @@ export const TimetableSetupPage: React.FC = () => {
                 onChange={(e) =>
                   setNewSemesterForm({ ...newSemesterForm, academicYear: e.target.value })
                 }
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Periods Per Day
-              </label>
+              <label className="repz-label">Periods Per Day</label>
               <input
                 type="number"
                 min={4}
@@ -971,16 +957,14 @@ export const TimetableSetupPage: React.FC = () => {
                     totalPeriodsPerDay: Number(e.target.value) || 5,
                   })
                 }
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Start Date
-              </label>
+              <label className="repz-label">Start Date</label>
               <input
                 type="date"
                 required
@@ -988,13 +972,11 @@ export const TimetableSetupPage: React.FC = () => {
                 onChange={(e) =>
                   setNewSemesterForm({ ...newSemesterForm, startDate: e.target.value })
                 }
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                End Date
-              </label>
+              <label className="repz-label">End Date</label>
               <input
                 type="date"
                 required
@@ -1002,15 +984,13 @@ export const TimetableSetupPage: React.FC = () => {
                 onChange={(e) =>
                   setNewSemesterForm({ ...newSemesterForm, endDate: e.target.value })
                 }
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+                className="repz-input"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Day Orders (Comma-separated)
-            </label>
+            <label className="repz-label">Day Orders (Comma-separated)</label>
             <input
               type="text"
               value={newSemesterForm.dayOrderList}
@@ -1018,14 +998,14 @@ export const TimetableSetupPage: React.FC = () => {
                 setNewSemesterForm({ ...newSemesterForm, dayOrderList: e.target.value })
               }
               placeholder="A, B, C, D, E, F"
-              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621]"
+              className="repz-input"
             />
-            <span className="text-[10px] text-slate-400">
+            <span className="mt-1 block text-[10px] text-slate-400">
               Representatives choose the day order manually for each calendar day
             </span>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button
               type="button"
               variant="outline"

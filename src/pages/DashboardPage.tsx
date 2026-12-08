@@ -269,17 +269,23 @@ export const DashboardPage: React.FC = () => {
       {/* ========================================================================= */}
       <Card className="overflow-hidden border-[#0878D1]/20 bg-gradient-to-br from-white via-white to-[#EAF4FC] dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/15">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="primary">{classProfile.classCode}</Badge>
-              <Badge variant="success" dot>
-                2 Reps Connected
-              </Badge>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {coRep.id && !coRep.id.startsWith('unassigned') ? (
+                <Badge variant="success" dot>
+                  2 Reps Connected
+                </Badge>
+              ) : (
+                <Badge variant="neutral" dot>
+                  Primary Rep Active
+                </Badge>
+              )}
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
                 <Calendar className="h-3.5 w-3.5 text-[#0878D1]" />
                 {formatDateDisplayIST(todayDate)}
               </span>
-              <span className="hidden rounded-full bg-[#EAF4FC] px-2.5 py-0.5 text-[11px] font-semibold text-[#005A9E] sm:inline-flex items-center gap-1 dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
+              <span className="hidden items-center gap-1 rounded-full bg-[#EAF4FC] px-2.5 py-0.5 text-[11px] font-semibold text-[#005A9E] sm:inline-flex dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
                 <ShieldCheck className="h-3 w-3 text-[#0878D1]" />
                 7-Day Clean Retention Active
               </span>
@@ -288,7 +294,7 @@ export const DashboardPage: React.FC = () => {
             <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
               Welcome back, {activeRep.fullName.split(' ')[0]}
             </h2>
-            <p className="text-xs text-slate-600 sm:text-sm dark:text-slate-300">
+            <p className="text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-slate-300">
               {classProfile.department} • {classProfile.semester} ({classProfile.section}) •{' '}
               {coRep.id === 'unassigned-corep' || coRep.fullName.includes('Unassigned') ? (
                 <span className="italic text-slate-500">Co-Rep: Awaiting Appointment</span>
@@ -301,7 +307,7 @@ export const DashboardPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             <Button
               onClick={() =>
                 navigate(
@@ -328,7 +334,7 @@ export const DashboardPage: React.FC = () => {
       {/* ========================================================================= */}
       {/* 2. COMPACT QUICK ACTIONS BAR (WhatsApp Rounded Action Pills)               */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:gap-4">
         <button
           type="button"
           onClick={() =>
@@ -336,7 +342,7 @@ export const DashboardPage: React.FC = () => {
               `/attendance?date=${todayDate}&dayOrder=${selectedDayOrder?.code || 'A'}`
             )
           }
-          className="flex items-center gap-3 rounded-2xl border border-[#0878D1]/25 bg-[#EAF4FC]/90 p-3 text-left transition-all hover:bg-[#EAF4FC] active:scale-[0.98] cursor-pointer dark:border-[#0878D1]/40 dark:bg-[#0878D1]/15 dark:hover:bg-[#0878D1]/25"
+          className="flex h-full items-center gap-3 rounded-2xl border border-[#0878D1]/25 bg-[#EAF4FC]/90 p-3.5 text-left transition-all hover:bg-[#EAF4FC] active:scale-[0.98] cursor-pointer dark:border-[#0878D1]/40 dark:bg-[#0878D1]/15 dark:hover:bg-[#0878D1]/25"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0878D1] text-white shadow-xs">
             <CheckSquare className="h-5 w-5" />
@@ -354,7 +360,7 @@ export const DashboardPage: React.FC = () => {
         <button
           type="button"
           onClick={() => navigate('/students')}
-          className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left transition-all hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
+          className="flex h-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left transition-all hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
             <Users className="h-5 w-5 text-[#0878D1]" />
@@ -372,7 +378,7 @@ export const DashboardPage: React.FC = () => {
         <button
           type="button"
           onClick={() => navigate('/timetable')}
-          className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left transition-all hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
+          className="flex h-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left transition-all hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
             <CalendarDays className="h-5 w-5 text-[#0878D1]" />
@@ -390,7 +396,7 @@ export const DashboardPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setAddReminderModalOpen(true)}
-          className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left transition-all hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
+          className="flex h-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left transition-all hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
             <Bell className="h-5 w-5 text-[#0878D1]" />
@@ -433,31 +439,21 @@ export const DashboardPage: React.FC = () => {
         />
 
         {/* Present & Absent Counts */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-all hover:border-[#0878D1]/30 dark:border-slate-800 dark:bg-[#111B27]">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-              Today&apos;s Attendance
+        <StatTile
+          label="Today's Attendance"
+          value={
+            <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+              <span className="text-emerald-600 dark:text-emerald-400">{todayPresentSum}</span>
+              <span className="text-xs font-medium text-slate-400">present</span>
+              <span className="text-slate-300 dark:text-slate-600">•</span>
+              <span className="text-red-600 dark:text-red-400">{todayAbsentSum}</span>
+              <span className="text-xs font-medium text-slate-400">absent</span>
             </span>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="h-2 w-2 rounded-full bg-red-500" />
-            </div>
-          </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-              {todayPresentSum}
-            </span>
-            <span className="text-xs font-medium text-slate-400">present</span>
-            <span className="text-slate-300 dark:text-slate-600">•</span>
-            <span className="font-display text-2xl font-bold text-red-600 dark:text-red-400">
-              {todayAbsentSum}
-            </span>
-            <span className="text-xs font-medium text-slate-400">absent</span>
-          </div>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-            {todayMarkedCount > 0 ? `Across ${todayMarkedCount} marked period(s)` : 'No periods recorded yet'}
-          </p>
-        </div>
+          }
+          helper={todayMarkedCount > 0 ? `Across ${todayMarkedCount} marked period(s)` : 'No periods recorded yet'}
+          icon={<CheckSquare className="h-5 w-5" />}
+          tone="primary"
+        />
 
         {/* Attendance Percentage */}
         <StatTile
@@ -490,8 +486,8 @@ export const DashboardPage: React.FC = () => {
           {/* Day Order Selector & Today's Timetable Card */}
           <Card padding="none" className="overflow-hidden">
             {/* Header with Day Order Selector */}
-            <div className="border-b border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-[#172434]/50">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-4 sm:px-5 dark:border-slate-800 dark:bg-[#172434]/50">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex items-center gap-2">
                     <CalendarClock className="h-4 w-4 text-[#0878D1]" />
@@ -499,43 +495,45 @@ export const DashboardPage: React.FC = () => {
                       Today&apos;s Timetable
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                     Day order controls periods & subjects for attendance
                   </p>
                 </div>
 
                 <Link
                   to="/timetable"
-                  className="text-xs font-semibold text-[#0878D1] hover:text-[#005A9E] dark:text-[#66B8FA]"
+                  className="shrink-0 self-start text-xs font-semibold text-[#0878D1] hover:text-[#005A9E] sm:self-center dark:text-[#66B8FA]"
                 >
                   Edit Semester Setup →
                 </Link>
               </div>
 
               {/* Day Order Selector Pills */}
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Day Order:
-                </span>
-                {dayOrders.map((dOrder) => {
-                  const isSelected = selectedDayOrder?.id === dOrder.id;
-                  return (
-                    <button
-                      key={dOrder.id}
-                      type="button"
-                      onClick={() => handleSelectDayOrder(dOrder)}
-                      className={`flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#0878D1] text-white shadow-xs'
-                          : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200/80 dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-300 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span>{dOrder.code}</span>
-                      {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
-                    </button>
-                  );
-                })}
-              </div>
+              {dayOrders.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Day Order:
+                  </span>
+                  {dayOrders.map((dOrder) => {
+                    const isSelected = selectedDayOrder?.id === dOrder.id;
+                    return (
+                      <button
+                        key={dOrder.id}
+                        type="button"
+                        onClick={() => handleSelectDayOrder(dOrder)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#0878D1] text-white shadow-xs'
+                            : 'border border-slate-200/80 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span>{dOrder.code}</span>
+                        {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Academic Calendar / Holiday Notification Banner */}
@@ -580,12 +578,12 @@ export const DashboardPage: React.FC = () => {
             {/* List of Periods for Selected Day Order */}
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {todayPeriodSlots.length === 0 ? (
-                <div className="p-8 text-center">
-                  <CalendarClock className="mx-auto h-8 w-8 text-slate-300" />
-                  <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
+                <div className="px-5 py-10 text-center">
+                  <CalendarClock className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+                  <p className="mt-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
                     No periods scheduled for Day Order {selectedDayOrder?.code || ''}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-slate-500">
                     Configure periods and subjects in the Timetable module.
                   </p>
                 </div>
@@ -598,7 +596,7 @@ export const DashboardPage: React.FC = () => {
                   return (
                     <div
                       key={period.id}
-                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between transition-colors hover:bg-slate-50/70 dark:hover:bg-[#172434]/40"
+                      className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 transition-colors hover:bg-slate-50/70 dark:hover:bg-[#172434]/40"
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
                         {/* Period Number Box */}
@@ -710,14 +708,14 @@ export const DashboardPage: React.FC = () => {
 
           {/* Recent Attendance Activity Card (Connected to 7-Day History) */}
           <Card padding="none" className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-[#0878D1]" />
-                <div>
-                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <History className="h-4 w-4 shrink-0 text-[#0878D1]" />
+                <div className="min-w-0">
+                  <h3 className="truncate font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Recent Attendance Activity
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                     Latest submissions within the active 7-day retention window
                   </p>
                 </div>
@@ -725,26 +723,26 @@ export const DashboardPage: React.FC = () => {
 
               <Link
                 to="/history"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0878D1] hover:text-[#005A9E] dark:text-[#66B8FA]"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#0878D1] hover:text-[#005A9E] dark:text-[#66B8FA]"
               >
-                View 7-Day History <ArrowRight className="h-3 w-3" />
+                View History <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {recentSessions.length === 0 ? (
-                <div className="p-8 text-center">
-                  <History className="mx-auto h-7 w-7 text-slate-300 dark:text-slate-600" />
-                  <p className="mt-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <div className="px-5 py-10 text-center">
+                  <History className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+                  <p className="mt-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
                     No attendance sessions recorded yet
                   </p>
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mx-auto mt-1 max-w-xs text-xs text-slate-500">
                     Mark your first period attendance to start tracking within the 7-day retention window.
                   </p>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="mt-3"
+                    className="mt-4"
                     onClick={() =>
                       navigate(
                         `/attendance?date=${todayDate}&dayOrder=${selectedDayOrder?.code || 'A'}&period=1`
@@ -765,7 +763,7 @@ export const DashboardPage: React.FC = () => {
                           `/attendance?date=${rec.date}&dayOrder=${rec.dayOrderCode}&period=${rec.periodNumber}`
                         )
                       }
-                      className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50/80 cursor-pointer dark:hover:bg-[#172434]/60"
+                      className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5 transition-colors hover:bg-slate-50/80 cursor-pointer dark:hover:bg-[#172434]/60"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-100 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
@@ -811,11 +809,11 @@ export const DashboardPage: React.FC = () => {
         {/* RIGHT COLUMN: Shared Representatives + Upcoming Reminders + Watchlist */}
         <div className="space-y-5 lg:col-span-5">
           {/* Shared Class Representatives Card */}
-          <Card>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Users2 className="h-4.5 w-4.5 text-[#0878D1]" />
-                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+          <Card padding="none" className="overflow-hidden">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-2">
+                <Users2 className="h-4 w-4 shrink-0 text-[#0878D1]" />
+                <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                   Shared Class Representatives
                 </h3>
               </div>
@@ -824,14 +822,14 @@ export const DashboardPage: React.FC = () => {
               </Badge>
             </div>
 
-            <div className="mt-3.5 space-y-2.5">
+            <div className="space-y-2.5 p-4 sm:px-5">
               {classProfile.representatives.map((rep) => {
                 const isYou = rep.id === activeRep.id;
                 const isUnassigned = rep.id === 'unassigned-corep' || rep.fullName.includes('Unassigned');
                 return (
                   <div
                     key={rep.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-[#0E1621]"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#0E1621]"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <Avatar
@@ -856,7 +854,7 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 );
               })}
-              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              <p className="pt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                 Both representatives share real-time access to student records, timetable configuration, attendance, and reminders.
               </p>
             </div>
@@ -864,18 +862,18 @@ export const DashboardPage: React.FC = () => {
 
           {/* Upcoming Class Reminders Preview */}
           <Card padding="none" className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-[#0878D1]" />
-                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-2">
+                <Bell className="h-4 w-4 shrink-0 text-[#0878D1]" />
+                <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                   Upcoming Class Reminders
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setAddReminderModalOpen(true)}
-                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:hover:bg-slate-800"
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:hover:bg-slate-800"
                   title="Add reminder"
                 >
                   <Plus className="h-4 w-4" />
@@ -891,7 +889,7 @@ export const DashboardPage: React.FC = () => {
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {pendingReminders.length === 0 ? (
-                <div className="p-5 text-center text-xs text-slate-500">
+                <div className="px-4 py-8 text-center text-xs text-slate-500 sm:px-5">
                   No pending reminders scheduled.
                 </div>
               ) : (
@@ -899,7 +897,7 @@ export const DashboardPage: React.FC = () => {
                   <Link
                     key={item.id}
                     to="/reminders"
-                    className="flex items-start justify-between gap-3 px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-[#172434]/70"
+                    className="flex items-start justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50 sm:px-5 dark:hover:bg-[#172434]/70"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -910,7 +908,7 @@ export const DashboardPage: React.FC = () => {
                           <span className="h-1.5 w-1.5 rounded-full bg-red-600" title="High priority" />
                         )}
                         {item.googleCalendarEventId && (
-                          <span className="text-[10px] text-emerald-600 font-medium">✓ Cal</span>
+                          <span className="text-[10px] font-medium text-emerald-600">✓ Cal</span>
                         )}
                       </div>
                       <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
@@ -927,23 +925,23 @@ export const DashboardPage: React.FC = () => {
           </Card>
 
           {/* Below 75% Watchlist */}
-          <Card>
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+          <Card padding="none" className="overflow-hidden">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                   Below 75% Watchlist
                 </h3>
-                <p className="text-[11px] text-slate-500">Requires representative intervention</p>
+                <p className="truncate text-[11px] text-slate-500">Requires representative intervention</p>
               </div>
               <Link
                 to="/students"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0878D1] dark:text-[#66B8FA]"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#0878D1] hover:text-[#005A9E] dark:text-[#66B8FA]"
               >
                 All students ({students.length}) →
               </Link>
             </div>
 
-            <div className="mt-3 space-y-2">
+            <div className="space-y-2 p-4 sm:px-5">
               {students.length === 0 ? (
                 <div className="py-4 text-center">
                   <p className="text-xs text-slate-500">No students on roster yet.</p>
@@ -955,14 +953,14 @@ export const DashboardPage: React.FC = () => {
                   </Link>
                 </div>
               ) : lowAttendanceStudents.length === 0 ? (
-                <p className="py-2 text-center text-xs text-emerald-600 font-medium">
+                <p className="py-3 text-center text-xs font-medium text-emerald-600">
                   Great job! All students are currently above 75%.
                 </p>
               ) : (
                 lowAttendanceStudents.map((stu) => (
                   <div
                     key={stu.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-red-50/70 px-3 py-2 dark:bg-red-950/30"
+                    className="flex items-center justify-between gap-2 rounded-xl bg-red-50/70 px-3 py-2.5 dark:bg-red-950/30"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -992,7 +990,7 @@ export const DashboardPage: React.FC = () => {
       >
         <form onSubmit={handleCreateReminderSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="repz-label">
               Title <span className="text-red-500">*</span>
             </label>
             <input
@@ -1001,19 +999,17 @@ export const DashboardPage: React.FC = () => {
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               placeholder="e.g., DBMS Assignment 2 Submission"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+              className="repz-input"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Category
-              </label>
+              <label className="repz-label">Category</label>
               <select
                 value={newCategory}
                 onChange={(e) => setNewCategory(e.target.value as ReminderCategory)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+                className="repz-input"
               >
                 <option value="Assignments">Assignments</option>
                 <option value="Examinations">Examinations</option>
@@ -1023,13 +1019,11 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Priority
-              </label>
+              <label className="repz-label">Priority</label>
               <select
                 value={newPriority}
                 onChange={(e) => setNewPriority(e.target.value as ReminderPriority)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+                className="repz-input"
               >
                 <option value="normal">Normal</option>
                 <option value="high">High</option>
@@ -1039,49 +1033,43 @@ export const DashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Due Date
-              </label>
+              <label className="repz-label">Due Date</label>
               <input
                 type="date"
                 required
                 value={newDueDate}
                 onChange={(e) => setNewDueDate(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+                className="repz-input"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Due Time
-              </label>
+              <label className="repz-label">Due Time</label>
               <input
                 type="text"
                 value={newDueTime}
                 onChange={(e) => setNewDueTime(e.target.value)}
                 placeholder="11:59 PM"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+                className="repz-input"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Description
-            </label>
+            <label className="repz-label">Description</label>
             <textarea
               rows={2}
               value={newDescription}
               onChange={(e) => setNewDescription(e.target.value)}
               placeholder="Instructions or notes for students..."
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+              className="repz-textarea"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               onClick={() => setAddReminderModalOpen(false)}
             >
               Cancel

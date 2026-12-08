@@ -151,16 +151,16 @@ export const LoginPage: React.FC = () => {
           )}
 
           {/* Form */}
-          <form onSubmit={handleLoginSubmit} className="space-y-4.5">
+          <form onSubmit={handleLoginSubmit} className="space-y-4">
             {/* 1. Username Input */}
             <div>
               <label
                 htmlFor="username"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="repz-label"
               >
                 Representative Username
               </label>
-              <div className="relative mt-1.5 flex items-center">
+              <div className="relative flex items-center">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
                   <User className="h-4 w-4" />
                 </div>
@@ -173,7 +173,7 @@ export const LoginPage: React.FC = () => {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="Enter representative username"
-                  className="w-full rounded-2xl border border-slate-300 bg-slate-50/50 py-2.5 pr-3 pl-10 text-sm text-slate-900 transition-all focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
+                  className="h-11 w-full rounded-2xl border border-slate-300 bg-slate-50/50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
                 />
               </div>
             </div>
@@ -182,11 +182,11 @@ export const LoginPage: React.FC = () => {
             <div>
               <label
                 htmlFor="password"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="repz-label"
               >
                 Password
               </label>
-              <div className="relative mt-1.5 flex items-center">
+              <div className="relative flex items-center">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
                   <Lock className="h-4 w-4" />
                 </div>
@@ -199,7 +199,7 @@ export const LoginPage: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your representative password"
-                  className="w-full rounded-2xl border border-slate-300 bg-slate-50/50 py-2.5 pr-11 pl-10 text-sm text-slate-900 transition-all focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
+                  className="h-11 w-full rounded-2xl border border-slate-300 bg-slate-50/50 pr-11 pl-10 text-sm text-slate-900 transition-colors focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
                 />
                 <button
                   type="button"
@@ -213,7 +213,7 @@ export const LoginPage: React.FC = () => {
             </div>
 
             {/* 3. Remember Me & Forgot Password Row */}
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between pt-0.5 text-xs">
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -241,7 +241,9 @@ export const LoginPage: React.FC = () => {
             {/* 4. Login Button */}
             <Button
               type="submit"
-              className="w-full justify-center py-2.5 text-sm font-bold shadow-md shadow-[#0878D1]/20 cursor-pointer"
+              size="lg"
+              fullWidth
+              className="mt-1 font-bold"
               disabled={isSubmitting}
             >
               {isSubmitting ? 'Authenticating Representative...' : 'Sign In as Representative'}
@@ -315,11 +317,11 @@ export const LoginPage: React.FC = () => {
             <div>
               <label
                 htmlFor="recoveryInput"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="repz-label"
               >
                 Representative Username or Email
               </label>
-              <div className="relative mt-1.5 flex items-center">
+              <div className="relative flex items-center">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
                   <Mail className="h-4 w-4" />
                 </div>
@@ -330,7 +332,7 @@ export const LoginPage: React.FC = () => {
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
                   placeholder="Enter representative username or college email"
-                  className="w-full rounded-2xl border border-slate-300 bg-slate-50/50 py-2.5 pr-3 pl-10 text-sm text-slate-900 focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white"
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-10 text-xs text-slate-900 focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#0E1621] dark:text-white dark:focus:bg-[#111B27]"
                 />
               </div>
               <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
@@ -338,10 +340,10 @@ export const LoginPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
               <Button
                 type="button"
-                variant="secondary"
+                variant="outline"
                 onClick={() => setForgotModalOpen(false)}
               >
                 Cancel

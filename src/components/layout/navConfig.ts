@@ -76,7 +76,6 @@ export const NAV_ITEMS: NavItem[] = [
     title: 'Rep Reminders',
     subtitle: 'Period alerts & follow-up tasks',
     icon: Bell,
-    badge: '4',
   },
   {
     path: '/settings',
