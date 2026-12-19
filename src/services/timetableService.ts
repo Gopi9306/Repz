@@ -8,7 +8,7 @@ import {
 
 const STORAGE_PREFIX = 'repz_tt_';
 
-// Standard period timings
+// Standard period timings (supports up to 8 periods/day)
 export const DEFAULT_PERIOD_TIMES = [
   { periodNumber: 1, startTime: '09:00 AM', endTime: '09:50 AM' },
   { periodNumber: 2, startTime: '10:00 AM', endTime: '10:50 AM' },
@@ -16,6 +16,8 @@ export const DEFAULT_PERIOD_TIMES = [
   { periodNumber: 4, startTime: '01:30 PM', endTime: '02:20 PM' },
   { periodNumber: 5, startTime: '02:30 PM', endTime: '03:20 PM' },
   { periodNumber: 6, startTime: '03:30 PM', endTime: '04:20 PM' },
+  { periodNumber: 7, startTime: '04:25 PM', endTime: '05:15 PM' },
+  { periodNumber: 8, startTime: '05:20 PM', endTime: '06:10 PM' },
 ];
 
 export const timetableService = {
@@ -125,15 +127,39 @@ export const timetableService = {
         sort_order: index,
       }));
 
-      const { error: doError } = await supabase
+      const { data: insertedDos, error: doError } = await supabase
         .from('day_orders')
-        .insert(dayOrderInserts);
+        .insert(dayOrderInserts)
+        .select();
 
       if (doError) {
         throw new Error(doError.message || 'Failed to create day orders in database.');
       }
 
+      // 4. Initialize unassigned timetable period slots (1..totalPeriodsPerDay) per Day Order
+      if (insertedDos && insertedDos.length > 0) {
+        const periodCount = Math.min(Math.max(newSem.totalPeriodsPerDay || 5, 1), DEFAULT_PERIOD_TIMES.length);
+        const slotInserts = insertedDos.flatMap((dOrder) =>
+          DEFAULT_PERIOD_TIMES.slice(0, periodCount).map((t) => ({
+            semester_id: semesterId,
+            day_order_id: dOrder.id,
+            period_number: t.periodNumber,
+            start_time: t.startTime,
+            end_time: t.endTime,
+            subject_id: null,
+            room: '',
+            notes: '',
+          }))
+        );
 
+        const { error: slotsError } = await supabase
+          .from('timetable_periods')
+          .insert(slotInserts);
+
+        if (slotsError) {
+          throw new Error(slotsError.message || 'Failed to initialize timetable period slots.');
+        }
+      }
     }
 
     const currentSems = await this.getSemesters(classId);

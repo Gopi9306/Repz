@@ -49,11 +49,6 @@ export async function resolveEmailFromUsername(username: string): Promise<string
     console.warn('Username resolution error:', err);
   }
 
-  // Pre-configured fallback for Primary Representative
-  if (cleanUsername === 'gopi.rep') {
-    return 'imgopinathr@gmail.com';
-  }
-
   return null;
 }
 

@@ -1,9 +1,9 @@
 # Permanent Workflow: Automatic Supabase Database Migrations (Repz)
 
 ## Project Database Target
-- **Supabase Host**: Pending new Supabase project connection
-- **Project Ref**: Unlinked (configure in `.env` before running migrations)
-- **Configuration**: Direct DB connection configured via `SUPABASE_DB_URL` in `.env`.
+- **Supabase Host**: `db.zngxcrcuxuvwaetggbhm.supabase.co:5432`
+- **Project Ref**: `zngxcrcuxuvwaetggbhm`
+- **Configuration**: Frontend URL & publishable key in `.env`; add `SUPABASE_DB_URL` to `.env` for automated CLI migrations (`npm run db:push`).
 
 ## Core Inviolable Rules
 1. **Never recreate or re-initialize the existing Supabase project.**

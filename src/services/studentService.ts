@@ -148,27 +148,75 @@ export const studentService = {
   async getStudents(classId: string): Promise<Student[]> {
     if (isSupabaseConfigured && supabase) {
       try {
-        const { data, error } = await supabase
-          .from('students')
-          .select('*')
-          .eq('class_id', classId)
-          .order('register_number', { ascending: true });
+        const [{ data, error }, { data: sessionEntries, error: entriesError }] = await Promise.all([
+          supabase
+            .from('students')
+            .select('*')
+            .eq('class_id', classId)
+            .order('register_number', { ascending: true }),
+          supabase
+            .from('attendance_sessions')
+            .select(`
+              date,
+              period_number,
+              entries:attendance_entries (student_id, status)
+            `)
+            .eq('class_id', classId)
+            .order('date', { ascending: false })
+            .order('period_number', { ascending: false }),
+        ]);
+
+        // Aggregate genuine attendance counts and recent 5-session streak per student
+        const statsMap = new Map<
+          string,
+          { attended: number; total: number; streak: ('present' | 'absent')[] }
+        >();
+
+        if (!entriesError && sessionEntries) {
+          for (const sess of sessionEntries) {
+            const entries =
+              (sess.entries as Array<{ student_id: string; status: 'present' | 'absent' }>) || [];
+            for (const entry of entries) {
+              const current = statsMap.get(entry.student_id) || {
+                attended: 0,
+                total: 0,
+                streak: [],
+              };
+              current.total += 1;
+              if (entry.status === 'present') {
+                current.attended += 1;
+              }
+              if (current.streak.length < 5) {
+                current.streak.push(entry.status);
+              }
+              statsMap.set(entry.student_id, current);
+            }
+          }
+        }
 
         if (!error && data !== null) {
-          const mapped = data.map((d) => ({
-            id: d.id,
-            classId: d.class_id,
-            registerNumber: d.register_number,
-            name: d.name,
-            rollNumber: d.roll_number || '',
-            email: d.email || '',
-            phone: d.phone || '',
-            attendancePercentage: 88,
-            classesAttended: 70,
-            totalClasses: 80,
-            recentStreak: ['present', 'present', 'present', 'present', 'present'] as Student['recentStreak'],
-            extraData: d.extra_data || {},
-          }));
+          const mapped = data.map((d) => {
+            const st = statsMap.get(d.id);
+            const totalClasses = st?.total ?? 0;
+            const classesAttended = st?.attended ?? 0;
+            const attendancePercentage =
+              totalClasses > 0 ? Math.round((classesAttended / totalClasses) * 100) : 0;
+
+            return {
+              id: d.id,
+              classId: d.class_id,
+              registerNumber: d.register_number,
+              name: d.name,
+              rollNumber: d.roll_number || '',
+              email: d.email || '',
+              phone: d.phone || '',
+              attendancePercentage,
+              classesAttended,
+              totalClasses,
+              recentStreak: st?.streak ?? [],
+              extraData: d.extra_data || {},
+            };
+          });
 
           // Synchronize local cache with true database records
           localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(mapped));
@@ -224,10 +272,10 @@ export const studentService = {
       classId,
       ...studentData,
       registerNumber: normalizedRegNo,
-      attendancePercentage: studentData.attendancePercentage ?? 100,
-      classesAttended: studentData.classesAttended ?? 1,
-      totalClasses: studentData.totalClasses ?? 1,
-      recentStreak: studentData.recentStreak ?? ['present'],
+      attendancePercentage: studentData.attendancePercentage ?? 0,
+      classesAttended: studentData.classesAttended ?? 0,
+      totalClasses: studentData.totalClasses ?? 0,
+      recentStreak: studentData.recentStreak ?? [],
       extraData: studentData.extraData || {},
     };
 
@@ -389,10 +437,10 @@ export const studentService = {
         rollNumber: item.rollNumber?.trim() || '',
         email: item.email?.trim() || '',
         phone: item.phone?.trim() || '',
-        attendancePercentage: 100,
-        classesAttended: 1,
-        totalClasses: 1,
-        recentStreak: ['present'],
+        attendancePercentage: 0,
+        classesAttended: 0,
+        totalClasses: 0,
+        recentStreak: [],
         extraData: item.extraData || {},
       };
       newlyAdded.push(studentObj);

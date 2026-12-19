@@ -23,37 +23,31 @@ export const storageService = {
     const storagePath = `classes/${classId}/${folder}/${Date.now()}_${cleanFileName}`;
 
     if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase.storage
-          .from(BUCKET_NAME)
-          .upload(storagePath, file, {
-            cacheControl: '3600',
-            upsert: false,
-          });
+      const { data, error } = await supabase.storage
+        .from(BUCKET_NAME)
+        .upload(storagePath, file, {
+          cacheControl: '3600',
+          upsert: false,
+        });
 
-        if (error) {
-          console.warn('Supabase storage upload error:', error);
-          // If the bucket doesn't exist yet, we catch it and fallback to safe data URL
-          throw error;
-        }
-
-        // Get public URL or signed URL for the uploaded file
-        const { data: urlData } = supabase.storage
-          .from(BUCKET_NAME)
-          .getPublicUrl(data.path);
-
-        return {
-          fileUrl: urlData.publicUrl || storagePath,
-          storagePath: data.path,
-          fileName: file.name,
-          fileSize: file.size,
-        };
-      } catch (err) {
-        console.warn('Storage bucket upload failed, using client fallback:', err);
+      if (error) {
+        throw new Error(error.message || 'Failed to upload file to Supabase Storage.');
       }
+
+      // Get public URL for the uploaded file
+      const { data: urlData } = supabase.storage
+        .from(BUCKET_NAME)
+        .getPublicUrl(data.path);
+
+      return {
+        fileUrl: urlData.publicUrl || storagePath,
+        storagePath: data.path,
+        fileName: file.name,
+        fileSize: file.size,
+      };
     }
 
-    // Fallback: create an object URL or data representation if offline/preview
+    // Fallback: create an object URL when running offline without Supabase configured
     const objectUrl = URL.createObjectURL(file);
     return {
       fileUrl: objectUrl,

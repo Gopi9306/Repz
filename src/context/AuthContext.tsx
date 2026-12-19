@@ -242,6 +242,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     setIsLoading(true);
     localStorage.removeItem(LOCAL_SESSION_KEY);
+    // Clear cached domain records while preserving theme and remembered username
+    Object.keys(localStorage).forEach((key) => {
+      if (
+        key.startsWith('repz_students_cache_') ||
+        key.startsWith('repz_custom_columns_') ||
+        key.startsWith('repz_attendance_sessions_') ||
+        key.startsWith('repz_reminders_') ||
+        key.startsWith('repz_tt_') ||
+        key.startsWith('repz_calendar_')
+      ) {
+        localStorage.removeItem(key);
+      }
+    });
     if (isSupabaseConfigured && supabase) {
       await signOutFromSupabase();
     }
