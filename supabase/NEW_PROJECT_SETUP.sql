@@ -105,6 +105,12 @@ create table if not exists public.semesters (
     end_date date not null,
     total_periods_per_day integer not null default 5,
     is_active boolean not null default true,
+    source_file_name text default '',
+    source_file_type text default '',
+    source_file_size integer default 0,
+    source_file_url text default '',
+    source_storage_path text default '',
+    uploaded_at timestamp with time zone,
     created_at timestamp with time zone default timezone('utc'::text, now()) not null,
     constraint check_dates check (end_date >= start_date)
 );
@@ -250,6 +256,7 @@ create table if not exists public.academic_calendars (
     file_type text not null check (file_type in ('pdf', 'excel', 'image')),
     file_size integer not null default 0,
     file_url text default '',
+    storage_path text default '',
     status text not null check (status in ('draft', 'verified', 'active', 'archived')),
     uploaded_by_rep_id uuid references public.representatives(id) on delete set null,
     uploaded_by_rep_name text not null,

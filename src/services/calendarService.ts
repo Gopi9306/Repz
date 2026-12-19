@@ -193,6 +193,7 @@ export const calendarService = {
             fileType: d.file_type as AcademicCalendar['fileType'],
             fileSize: d.file_size,
             fileUrl: d.file_url,
+            storagePath: d.storage_path || undefined,
             status: d.status as AcademicCalendar['status'],
             uploadedByRepId: d.uploaded_by_rep_id,
             uploadedByRepName: d.uploaded_by_rep_name,
@@ -313,14 +314,12 @@ export const calendarService = {
     }
 
     let storedFileUrl = '';
+    let storedStoragePath = '';
     // Upload file to Supabase Storage if file is provided
     if (rawFile) {
-      try {
-        const uploadResult = await storageService.uploadFile(classId, 'calendars', rawFile);
-        storedFileUrl = uploadResult.fileUrl;
-      } catch (storageErr) {
-        console.warn('Storage upload warning:', storageErr);
-      }
+      const uploadResult = await storageService.uploadFile(classId, 'calendars', rawFile);
+      storedFileUrl = uploadResult.fileUrl;
+      storedStoragePath = uploadResult.storagePath;
     }
 
     const workingDays = entries.filter((e) => !e.isHoliday).length;
@@ -331,29 +330,47 @@ export const calendarService = {
 
     if (isSupabaseConfigured && supabase) {
       // 1. Insert into academic_calendars and retrieve the generated UUID
-      const { data: insertedCal, error: calError } = await supabase
+      const fullPayload = {
+        class_id: classId,
+        academic_year_id: academicYearId,
+        version: nextVersion,
+        file_name: fileName,
+        file_type: fileType,
+        file_size: fileSize,
+        file_url: storedFileUrl,
+        storage_path: storedStoragePath,
+        status: 'draft',
+        uploaded_by_rep_id: repId,
+        uploaded_by_rep_name: repName,
+        total_days: entries.length,
+        working_days: workingDays,
+        holidays,
+        uncertain_count: uncertainCount,
+      };
+
+      let insertedCal: { id: string } | null = null;
+      const firstAttempt = await supabase
         .from('academic_calendars')
-        .insert({
-          class_id: classId,
-          academic_year_id: academicYearId,
-          version: nextVersion,
-          file_name: fileName,
-          file_type: fileType,
-          file_size: fileSize,
-          file_url: storedFileUrl,
-          status: 'draft',
-          uploaded_by_rep_id: repId,
-          uploaded_by_rep_name: repName,
-          total_days: entries.length,
-          working_days: workingDays,
-          holidays,
-          uncertain_count: uncertainCount,
-        })
-        .select()
+        .insert(fullPayload)
+        .select('id')
         .single();
 
-      if (calError) {
-        throw new Error(calError.message || 'Failed to save calendar record to database.');
+      if (firstAttempt.error && firstAttempt.error.code === 'PGRST204') {
+        const { storage_path: _omit, ...fallbackPayload } = fullPayload;
+        const secondAttempt = await supabase
+          .from('academic_calendars')
+          .insert(fallbackPayload)
+          .select('id')
+          .single();
+
+        if (secondAttempt.error) {
+          throw new Error(secondAttempt.error.message || 'Failed to save calendar record to database.');
+        }
+        insertedCal = secondAttempt.data;
+      } else if (firstAttempt.error) {
+        throw new Error(firstAttempt.error.message || 'Failed to save calendar record to database.');
+      } else {
+        insertedCal = firstAttempt.data;
       }
 
       if (insertedCal) {
@@ -401,6 +418,7 @@ export const calendarService = {
       fileType,
       fileSize,
       fileUrl: storedFileUrl,
+      storagePath: storedStoragePath || undefined,
       status: 'draft',
       uploadedByRepId: repId,
       uploadedByRepName: repName,
@@ -550,6 +568,35 @@ export const calendarService = {
     });
 
     localStorage.setItem(`${STORAGE_PREFIX}list_${classId}`, JSON.stringify(updated));
+  },
+
+  /**
+   * Manually delete ONLY the selected Academic Calendar and its associated uploaded file.
+   * Never deletes students, attendance history, representative accounts, or reminders.
+   */
+  async deleteCalendar(classId: string, calendarId: string): Promise<void> {
+    const list = await this.getCalendarsForClass(classId);
+    const target = list.find((c) => c.id === calendarId);
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('academic_calendars')
+        .delete()
+        .eq('id', calendarId)
+        .eq('class_id', classId);
+
+      if (error) {
+        throw new Error(error.message || 'Failed to delete academic calendar from database.');
+      }
+
+      if (target?.storagePath || target?.fileUrl) {
+        await storageService.deleteFile(target.storagePath || target.fileUrl);
+      }
+    }
+
+    localStorage.removeItem(`${STORAGE_PREFIX}entries_${calendarId}`);
+    const remaining = list.filter((c) => c.id !== calendarId);
+    localStorage.setItem(`${STORAGE_PREFIX}list_${classId}`, JSON.stringify(remaining));
   },
 
   /**

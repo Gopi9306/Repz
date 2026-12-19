@@ -74,4 +74,29 @@ export const storageService = {
 
     return storagePath;
   },
+
+  /**
+   * Delete a stored file from Supabase Storage by storage path or public URL.
+   */
+  async deleteFile(storagePathOrUrl?: string | null): Promise<void> {
+    if (!storagePathOrUrl) return;
+
+    let resolvedPath = storagePathOrUrl.trim();
+    const publicMarker = `/object/public/${BUCKET_NAME}/`;
+    const markerIdx = resolvedPath.indexOf(publicMarker);
+    if (markerIdx !== -1) {
+      resolvedPath = decodeURIComponent(resolvedPath.slice(markerIdx + publicMarker.length));
+    }
+
+    if (!resolvedPath || resolvedPath.startsWith('blob:') || resolvedPath.startsWith('http')) {
+      return;
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.storage.from(BUCKET_NAME).remove([resolvedPath]);
+      if (error) {
+        console.warn('Storage file deletion warning:', error.message);
+      }
+    }
+  },
 };

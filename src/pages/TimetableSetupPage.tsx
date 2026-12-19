@@ -1,15 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   BookOpen,
   CalendarClock,
+  Check,
   ChevronRight,
   Clock,
+  Download,
   Edit2,
   FileSpreadsheet,
+  Info,
   Layers,
   MapPin,
   Plus,
+  RefreshCw,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -23,6 +29,12 @@ import {
   DEFAULT_PERIOD_TIMES,
   timetableService,
 } from '../services/timetableService';
+import {
+  downloadTimetableTemplate,
+  parseTimetableExcelFile,
+  TimetableImportPreview,
+} from '../services/timetableParserService';
+import { formatDateDisplayIST } from '../utils/retentionUtils';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -51,6 +63,24 @@ export const TimetableSetupPage: React.FC = () => {
   const [dayOrdersModalOpen, setDayOrdersModalOpen] = useState(false);
   const [editSlotModalOpen, setEditSlotModalOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<PeriodSlot | null>(null);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [replaceTargetSemester, setReplaceTargetSemester] = useState<Semester | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [isDeletingSemester, setIsDeletingSemester] = useState(false);
+
+  // Excel Import / Replace Preview State
+  const excelInputRef = useRef<HTMLInputElement>(null);
+  const [excelFile, setExcelFile] = useState<File | null>(null);
+  const [excelPreview, setExcelPreview] = useState<TimetableImportPreview | null>(null);
+  const [excelParsing, setExcelParsing] = useState(false);
+  const [isActivatingExcel, setIsActivatingExcel] = useState(false);
+  const [excelError, setExcelError] = useState<string | null>(null);
+  const [excelMeta, setExcelMeta] = useState({
+    name: 'Semester 6 (Spring 2027)',
+    academicYear: '2026-2027',
+    startDate: '2027-01-05',
+    endDate: '2027-05-30',
+  });
 
   // Forms
   const [newSemesterForm, setNewSemesterForm] = useState({
@@ -84,7 +114,7 @@ export const TimetableSetupPage: React.FC = () => {
         ? sems.find((s) => s.id === targetSemId) || sems[0]
         : sems.find((s) => s.isActive) || sems[0];
 
-      setActiveSemester(current);
+      setActiveSemester(current || null);
 
       if (current) {
         const [dos, subs, slots] = await Promise.all([
@@ -98,6 +128,10 @@ export const TimetableSetupPage: React.FC = () => {
         if (dos.length > 0 && !dos.some((d) => d.code === selectedDayOrderCode)) {
           setSelectedDayOrderCode(dos[0].code);
         }
+      } else {
+        setDayOrders([]);
+        setSubjects([]);
+        setPeriodSlots([]);
       }
     } catch (err) {
       console.error('Failed to load timetable:', err);
@@ -280,6 +314,93 @@ export const TimetableSetupPage: React.FC = () => {
     }
   };
 
+  // Handlers: Excel Timetable Upload & Replace (Preview before Activation)
+  const openExcelModal = (replaceTarget: Semester | null = null) => {
+    setReplaceTargetSemester(replaceTarget);
+    setExcelFile(null);
+    setExcelPreview(null);
+    setExcelError(null);
+    setExcelMeta({
+      name: replaceTarget?.name || `Semester Timetable (${classProfile.semester})`,
+      academicYear: replaceTarget?.academicYear || classProfile.academicYear || '2026-2027',
+      startDate: replaceTarget?.startDate || '2026-07-01',
+      endDate: replaceTarget?.endDate || '2026-12-31',
+    });
+    setExcelModalOpen(true);
+  };
+
+  const handleExcelFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setExcelFile(file);
+    setExcelParsing(true);
+    setExcelError(null);
+    setExcelPreview(null);
+
+    try {
+      const parsed = await parseTimetableExcelFile(file);
+      setExcelPreview(parsed);
+      if (!parsed.isValid && parsed.errors.length > 0) {
+        setExcelError(parsed.errors[0]);
+      }
+    } catch (err: unknown) {
+      setExcelError(err instanceof Error ? err.message : 'Failed to parse timetable Excel file.');
+    } finally {
+      setExcelParsing(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleActivateExcelTimetable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!excelPreview || !excelPreview.isValid || !excelMeta.name.trim()) return;
+
+    setIsActivatingExcel(true);
+    setExcelError(null);
+    try {
+      const savedSem = await timetableService.importExcelTimetable(
+        classId,
+        excelMeta,
+        excelPreview,
+        excelFile || undefined,
+        replaceTargetSemester?.id
+      );
+
+      setExcelModalOpen(false);
+      setReplaceTargetSemester(null);
+      setExcelFile(null);
+      setExcelPreview(null);
+      await loadSemesterData(savedSem.id);
+      setToastMsg(
+        replaceTargetSemester
+          ? `Replaced timetable with "${savedSem.name}" (${excelPreview.dayOrderCodes.join('–')} Day Orders).`
+          : `Uploaded and activated "${savedSem.name}" (${excelPreview.dayOrderCodes.join('–')} Day Orders).`
+      );
+    } catch (err: unknown) {
+      setExcelError(err instanceof Error ? err.message : 'Failed to save timetable.');
+    } finally {
+      setIsActivatingExcel(false);
+    }
+  };
+
+  // Handler: Manual Delete Semester Timetable
+  const handleConfirmDeleteSemester = async () => {
+    if (!activeSemester) return;
+    setIsDeletingSemester(true);
+    try {
+      const deletedName = activeSemester.name;
+      await timetableService.deleteSemester(classId, activeSemester.id);
+      setDeleteConfirmOpen(false);
+      await loadSemesterData();
+      setToastMsg(`Deleted Semester Timetable "${deletedName}". Attendance history and students were preserved.`);
+    } catch (err: unknown) {
+      setToastMsg(err instanceof Error ? err.message : 'Failed to delete semester timetable.');
+    } finally {
+      setIsDeletingSemester(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Top Semester Selector & Management Header */}
@@ -339,6 +460,15 @@ export const TimetableSetupPage: React.FC = () => {
 
             <Button
               size="sm"
+              variant="outline"
+              onClick={() => openExcelModal(null)}
+              leftIcon={<Upload className="h-3.5 w-3.5 text-[#0878D1]" />}
+            >
+              Upload Excel
+            </Button>
+
+            <Button
+              size="sm"
               variant="primary"
               onClick={() => setCreateSemesterModalOpen(true)}
               leftIcon={<Plus className="h-3.5 w-3.5" />}
@@ -356,20 +486,78 @@ export const TimetableSetupPage: React.FC = () => {
             No Semester Configuration Available
           </h3>
           <p className="mx-auto mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
-            Configure Day Orders (A, B, C, etc.), period slots, and subjects once per semester to automate daily attendance.
+            Upload your Semester Timetable Excel (A–F day orders) or configure periods manually. Configurations stay saved until you manually delete or replace them.
           </p>
-          <Button
-            size="sm"
-            variant="primary"
-            className="mt-4"
-            onClick={() => setCreateSemesterModalOpen(true)}
-            leftIcon={<Plus className="h-4 w-4" />}
-          >
-            Configure Semester Timetable
-          </Button>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => openExcelModal(null)}
+              leftIcon={<Upload className="h-4 w-4" />}
+            >
+              Upload Excel Timetable
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCreateSemesterModalOpen(true)}
+              leftIcon={<Plus className="h-4 w-4" />}
+            >
+              Manual Semester Setup
+            </Button>
+          </div>
         </Card>
       ) : (
         <>
+          {/* Active Configuration Details & Lifecycle Bar (6 Months Expected Usage — Informational Only) */}
+          <Card>
+            <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EAF4FC] text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
+                  <FileSpreadsheet className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                      {activeSemester.sourceFileName || `${activeSemester.name} (Manual Configuration)`}
+                    </span>
+                    <Badge variant="primary">Expected Usage: 6 Months</Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                    Uploaded:{' '}
+                    <strong className="text-slate-800 dark:text-slate-100">
+                      {formatDateDisplayIST((activeSemester.uploadedAt || activeSemester.createdAt || activeSemester.startDate).split('T')[0])}
+                    </strong>{' '}
+                    • Day Orders: <strong>{dayOrders.map((d) => d.code).join(', ') || 'A–F'}</strong> •{' '}
+                    {activeSemester.totalPeriodsPerDay} Periods/Day • {subjects.length} Subjects
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Retained permanently until manually deleted or replaced. The 6-month usage period is informational only.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => openExcelModal(activeSemester)}
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                >
+                  Replace
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => setDeleteConfirmOpen(true)}
+                  leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
+          </Card>
+
           {/* Day Order Horizontal Tabs (WhatsApp Android pill style) */}
           <Card>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1016,6 +1204,226 @@ export const TimetableSetupPage: React.FC = () => {
             <Button type="submit">Create Semester Timetable</Button>
           </div>
         </form>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* MODAL 5: UPLOAD / REPLACE EXCEL TIMETABLE (VALIDATE & PREVIEW FIRST)     */}
+      {/* ========================================================================= */}
+      <Modal
+        open={excelModalOpen}
+        onClose={() => {
+          setExcelModalOpen(false);
+          setReplaceTargetSemester(null);
+        }}
+        title={replaceTargetSemester ? 'Replace Semester Timetable (Excel)' : 'Upload Semester Timetable (Excel)'}
+        subtitle={
+          replaceTargetSemester
+            ? `Existing configuration ("${replaceTargetSemester.name}") remains active until replacement is confirmed.`
+            : 'Upload an Excel (.xlsx/.xls/.csv) file with A–F day orders to validate and preview.'
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleActivateExcelTimetable} className="space-y-4">
+          {excelError && (
+            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{excelError}</span>
+            </div>
+          )}
+
+          {/* File Picker */}
+          <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0878D1]/30 bg-[#EAF4FC]/30 p-5 text-center dark:border-slate-700 dark:bg-[#0E1621]">
+            <FileSpreadsheet className="h-8 w-8 text-[#0878D1]" />
+            <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Select Semester Timetable Excel (.xlsx, .xls, .csv)
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Supports Day Orders A–F in either Matrix grid or row-wise Period format
+            </p>
+            <input
+              ref={excelInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleExcelFileSelect}
+              className="hidden"
+            />
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => excelInputRef.current?.click()}
+                leftIcon={<Upload className="h-3.5 w-3.5" />}
+              >
+                {excelParsing ? 'Parsing...' : 'Choose Excel File'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={downloadTimetableTemplate}
+                leftIcon={<Download className="h-3.5 w-3.5" />}
+              >
+                Download Template
+              </Button>
+            </div>
+            {excelFile && (
+              <p className="mt-2 text-xs font-semibold text-[#0878D1] dark:text-[#7CC4FA]">
+                Selected: {excelFile.name} ({(excelFile.size / 1024).toFixed(1)} KB)
+              </p>
+            )}
+          </div>
+
+          {/* Semester Details */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="repz-label">Semester Title</label>
+              <input
+                type="text"
+                required
+                value={excelMeta.name}
+                onChange={(e) => setExcelMeta({ ...excelMeta, name: e.target.value })}
+                className="repz-input"
+              />
+            </div>
+            <div>
+              <label className="repz-label">Academic Year</label>
+              <input
+                type="text"
+                required
+                value={excelMeta.academicYear}
+                onChange={(e) => setExcelMeta({ ...excelMeta, academicYear: e.target.value })}
+                className="repz-input"
+              />
+            </div>
+          </div>
+
+          {/* Preview Before Activation */}
+          {excelPreview && (
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-[#0E1621]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Validation &amp; Preview Summary
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant="primary">Day Orders: {excelPreview.dayOrderCodes.join(', ')}</Badge>
+                  <Badge variant="neutral">{excelPreview.subjects.length} Subjects</Badge>
+                  <Badge variant="success">{excelPreview.slots.length} Slots</Badge>
+                </div>
+              </div>
+
+              {excelPreview.warnings.length > 0 && (
+                <div className="max-h-20 overflow-y-auto rounded-xl bg-amber-50 p-2 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                  {excelPreview.warnings.slice(0, 4).map((w, idx) => (
+                    <p key={idx}>{w}</p>
+                  ))}
+                </div>
+              )}
+
+              <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-500 dark:bg-slate-800">
+                    <tr>
+                      <th className="p-2">Day Order</th>
+                      <th className="p-2">Period</th>
+                      <th className="p-2">Subject</th>
+                      <th className="p-2">Room</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {excelPreview.slots.slice(0, 30).map((slot, idx) => (
+                      <tr key={idx}>
+                        <td className="p-2 font-bold text-[#0878D1]">Order {slot.dayOrderCode}</td>
+                        <td className="p-2">P{slot.periodNumber} ({slot.startTime})</td>
+                        <td className="p-2 font-medium text-slate-800 dark:text-slate-200">
+                          {slot.subjectCode} — {slot.subjectName}
+                        </td>
+                        <td className="p-2 text-slate-500">{slot.room}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-start gap-2 rounded-xl bg-[#EAF4FC]/70 p-3 text-[11px] text-[#005A9E] dark:bg-[#0878D1]/15 dark:text-[#7CC4FA]">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Expected usage: <strong>6 months</strong> (informational only). Timetable data stays saved permanently until manually deleted or replaced.
+            </span>
+          </div>
+
+          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setExcelModalOpen(false);
+                setReplaceTargetSemester(null);
+              }}
+              disabled={isActivatingExcel}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={!excelPreview?.isValid || isActivatingExcel}
+              leftIcon={<Check className="h-4 w-4" />}
+            >
+              {isActivatingExcel
+                ? 'Saving...'
+                : replaceTargetSemester
+                  ? 'Confirm & Replace Timetable'
+                  : 'Confirm & Activate Timetable'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* MODAL 6: CONFIRM MANUAL DELETE SEMESTER TIMETABLE                         */}
+      {/* ========================================================================= */}
+      <Modal
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        title="Delete Semester Timetable"
+        subtitle="Manual deletion confirmation — no automatic deletion or expiry is used."
+        maxWidthClass="max-w-md"
+      >
+        {activeSemester && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-red-200 bg-red-50/70 p-3.5 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+              <p className="font-bold">
+                Delete &ldquo;{activeSemester.name}&rdquo;
+                {activeSemester.sourceFileName ? ` (${activeSemester.sourceFileName})` : ''}?
+              </p>
+              <p className="mt-1 leading-relaxed text-red-700 dark:text-red-300">
+                Only this timetable configuration (day orders, subjects, period slots) and its uploaded Excel file will be removed. Student records, attendance history, representative accounts, and reminders will remain completely intact.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeleteConfirmOpen(false)}
+                disabled={isDeletingSemester}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={handleConfirmDeleteSemester}
+                disabled={isDeletingSemester}
+                leftIcon={<Trash2 className="h-4 w-4" />}
+              >
+                {isDeletingSemester ? 'Deleting...' : 'Delete Timetable'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* Global Toast */}

@@ -70,7 +70,17 @@ export const AcademicCalendarPage: React.FC = () => {
     fileType: 'pdf' | 'excel' | 'image';
     fileSize: number;
     detectedAY: string;
+    workingDays: number;
+    holidays: number;
+    uncertainCount: number;
+    warnings: string[];
   } | null>(null);
+
+  // Replacement & Manual Delete State
+  const [replaceTargetCalendar, setReplaceTargetCalendar] = useState<AcademicCalendar | null>(null);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [calendarToDelete, setCalendarToDelete] = useState<AcademicCalendar | null>(null);
+  const [isDeletingCalendar, setIsDeletingCalendar] = useState(false);
 
   // 4. Verification & Filter State
   const [entryFilter, setEntryFilter] = useState<'all' | 'uncertain' | 'working' | 'holidays'>('all');
@@ -110,6 +120,8 @@ export const AcademicCalendarPage: React.FC = () => {
       if (active) {
         const entries = await calendarService.getCalendarEntries(active.id);
         setCalendarEntries(entries);
+      } else {
+        setCalendarEntries([]);
       }
     } catch (err) {
       console.error('Error loading calendar data:', err);
@@ -164,14 +176,14 @@ export const AcademicCalendarPage: React.FC = () => {
     setActiveTab('entries');
   };
 
-  // Handle File Upload & Extraction with Automatic Database Persistence
+  // Handle File Upload & Extraction -> Stage for Validation & Preview BEFORE activation
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setPendingUploadFile(file);
     setIsExtracting(true);
-    setExtractProgress({ percent: 10, status: 'Analyzing file format...' });
+    setExtractProgress({ percent: 15, status: 'Analyzing & validating calendar file...' });
 
     try {
       const result = await calendarParserService.parseCalendarFile(file, (percent, status) => {
@@ -183,103 +195,75 @@ export const AcademicCalendarPage: React.FC = () => {
       }
 
       const detectedAY = result.detectedAcademicYearCode || selectedAYCode;
-      setExtractProgress({ percent: 75, status: 'Saving calendar records permanently to database...' });
-
-      // Automatically persist to Supabase PostgreSQL immediately so data remains across page refreshes
-      const ay = await calendarService.ensureAcademicYear(detectedAY);
-      const savedCal = await calendarService.saveDraftCalendar(
-        classId,
-        ay.id,
-        ay.code,
-        file.name,
-        result.fileType,
-        file.size,
-        result.entries,
-        activeRep.id,
-        activeRep.fullName,
-        file
-      );
-
-      // Auto-activate if verified (0 uncertain entries)
-      if (savedCal.uncertainCount === 0) {
-        try {
-          await calendarService.activateCalendar(classId, savedCal.id);
-          savedCal.status = 'active';
-        } catch (actErr) {
-          console.warn('Auto-activation note:', actErr);
-        }
-      }
-
-      // Update state
-      const updatedList = await calendarService.getCalendarsForClass(classId);
-      setCalendars(updatedList);
-      setSelectedCalendar(savedCal);
-      setCalendarEntries(result.entries);
-      setSelectedAYCode(detectedAY);
-      setExtractedDraftEntries([]);
-      setExtractedMetadata(null);
-      setPendingUploadFile(null);
-      setActiveTab('entries');
+      setExtractedDraftEntries(result.entries);
+      setExtractedMetadata({
+        fileName: file.name,
+        fileType: result.fileType,
+        fileSize: file.size,
+        detectedAY,
+        workingDays: result.summary.workingDays,
+        holidays: result.summary.holidays,
+        uncertainCount: result.summary.uncertainCount,
+        warnings: result.warnings || [],
+      });
 
       setToastMessage(
-        `Successfully imported & saved ${result.summary.totalDays} calendar days into database! ${
-          savedCal.status === 'active' ? 'Calendar is now ACTIVE.' : 'Please review and activate.'
-        }`
+        `Parsed ${result.summary.totalDays} days from "${file.name}". Review the preview below and confirm activation.`
       );
     } catch (err: unknown) {
-      console.error('Extraction/Persistence error:', err);
-      const msg = err instanceof Error ? err.message : 'Failed to import and save calendar file.';
+      console.error('Extraction error:', err);
+      setPendingUploadFile(null);
+      setExtractedDraftEntries([]);
+      setExtractedMetadata(null);
+      const msg = err instanceof Error ? err.message : 'Failed to parse calendar file.';
       setToastMessage(msg);
     } finally {
       setIsExtracting(false);
-      // Reset input element so same file can be re-uploaded if needed
       e.target.value = '';
     }
   };
 
-  // Quick Demo: Load Baseline 2026-2027 Calendar and persist permanently
+  // Start Replacement Flow (preserves existing calendar until new file is uploaded and activated)
+  const handleStartReplaceCalendar = (target: AcademicCalendar) => {
+    setReplaceTargetCalendar(target);
+    setExtractedDraftEntries([]);
+    setExtractedMetadata(null);
+    setPendingUploadFile(null);
+    setActiveTab('upload');
+  };
+
+  // Quick Baseline Generator (staged for preview before activation)
   const handleLoadSample2026Calendar = async () => {
     setPendingUploadFile(null);
     setIsExtracting(true);
-    setExtractProgress({ percent: 30, status: 'Generating official 2026-2027 college calendar...' });
+    setExtractProgress({ percent: 50, status: 'Preparing 2026–2027 calendar preview...' });
     try {
       const sampleEntries = calendarParserService.generateBaselineAcademicYearCalendar('2026-2027');
-      setExtractProgress({ percent: 70, status: 'Saving official calendar to database...' });
-      const ay = await calendarService.ensureAcademicYear('2026-2027');
-      const savedCal = await calendarService.saveDraftCalendar(
-        classId,
-        ay.id,
-        ay.code,
-        'College_Academic_Calendar_2026-2027.xlsx',
-        'excel',
-        48500,
-        sampleEntries,
-        activeRep.id,
-        activeRep.fullName
-      );
-
-      await calendarService.activateCalendar(classId, savedCal.id);
-      savedCal.status = 'active';
-
-      const updatedList = await calendarService.getCalendarsForClass(classId);
-      setCalendars(updatedList);
-      setSelectedCalendar(savedCal);
-      setCalendarEntries(sampleEntries);
-      setSelectedAYCode('2026-2027');
-      setActiveTab('entries');
-      setToastMessage('Official 2026-2027 college calendar saved to database and activated!');
+      setExtractedDraftEntries(sampleEntries);
+      setExtractedMetadata({
+        fileName: 'College_Academic_Calendar_2026-2027.xlsx',
+        fileType: 'excel',
+        fileSize: 48500,
+        detectedAY: '2026-2027',
+        workingDays: sampleEntries.filter((e) => !e.isHoliday).length,
+        holidays: sampleEntries.filter((e) => e.isHoliday).length,
+        uncertainCount: sampleEntries.filter((e) => e.isUncertain).length,
+        warnings: [],
+      });
+      setToastMessage('Calendar preview ready. Review and confirm activation below.');
     } catch (err: unknown) {
-      console.error('Error saving baseline calendar:', err);
-      setToastMessage(err instanceof Error ? err.message : 'Failed to load official calendar.');
+      console.error('Error preparing calendar preview:', err);
+      setToastMessage(err instanceof Error ? err.message : 'Failed to prepare calendar preview.');
     } finally {
       setIsExtracting(false);
     }
   };
 
-  // Save Extracted Draft Calendar to Database
+  // Save & Activate Extracted Draft Calendar (only replaces old calendar AFTER activation succeeds)
   const handleSaveExtractedDraft = async () => {
     if (!extractedMetadata || extractedDraftEntries.length === 0) return;
 
+    setIsSavingDraft(true);
     try {
       const ay = await calendarService.ensureAcademicYear(extractedMetadata.detectedAY);
       const savedCal = await calendarService.saveDraftCalendar(
@@ -295,20 +279,58 @@ export const AcademicCalendarPage: React.FC = () => {
         pendingUploadFile || undefined
       );
 
-      // Refresh list
+      let activated = false;
+      if (savedCal.uncertainCount === 0) {
+        await calendarService.activateCalendar(classId, savedCal.id);
+        savedCal.status = 'active';
+        activated = true;
+
+        // Only remove the replaced calendar AFTER new replacement is uploaded and activated
+        if (replaceTargetCalendar && replaceTargetCalendar.id !== savedCal.id) {
+          await calendarService.deleteCalendar(classId, replaceTargetCalendar.id);
+        }
+      }
+
       const updatedList = await calendarService.getCalendarsForClass(classId);
       setCalendars(updatedList);
       setSelectedCalendar(savedCal);
       setCalendarEntries(extractedDraftEntries);
+      setSelectedAYCode(extractedMetadata.detectedAY);
       setExtractedMetadata(null);
       setExtractedDraftEntries([]);
       setPendingUploadFile(null);
+      setReplaceTargetCalendar(null);
       setActiveTab('entries');
 
-      setToastMessage(`Saved calendar version ${savedCal.version} as DRAFT. Please review and verify.`);
-    } catch (err) {
-      console.error('Error saving draft calendar:', err);
-      setToastMessage('Failed to save calendar.');
+      setToastMessage(
+        activated
+          ? `Calendar "${savedCal.fileName}" saved and activated for AY ${savedCal.academicYearCode}!`
+          : `Saved calendar v${savedCal.version} as DRAFT (${savedCal.uncertainCount} uncertain entries). Resolve uncertain dates before activating.`
+      );
+    } catch (err: unknown) {
+      console.error('Error saving calendar:', err);
+      setToastMessage(err instanceof Error ? err.message : 'Failed to save calendar.');
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  // Manual Delete Selected Academic Calendar & Uploaded File
+  const handleConfirmDeleteCalendar = async () => {
+    if (!calendarToDelete) return;
+    setIsDeletingCalendar(true);
+    try {
+      const deletedName = calendarToDelete.fileName;
+      await calendarService.deleteCalendar(classId, calendarToDelete.id);
+      setCalendarToDelete(null);
+      await loadCalendarData();
+      setToastMessage(
+        `Deleted Academic Calendar "${deletedName}". Student records, attendance history, and reminders remain intact.`
+      );
+    } catch (err: unknown) {
+      setToastMessage(err instanceof Error ? err.message : 'Failed to delete academic calendar.');
+    } finally {
+      setIsDeletingCalendar(false);
     }
   };
 
@@ -490,6 +512,59 @@ export const AcademicCalendarPage: React.FC = () => {
           </div>
         </div>
       </Card>
+
+      {/* ========================================================================= */}
+      {/* ACTIVE CONFIGURATION LIFECYCLE BAR (1 Year / 12 Months — Informational)   */}
+      {/* ========================================================================= */}
+      {selectedCalendar && (
+        <Card>
+          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EAF4FC] text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
+                <CalendarDays className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                    {selectedCalendar.fileName}
+                  </span>
+                  <Badge variant="primary">Expected Usage: 1 Year (12 Months)</Badge>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  Uploaded:{' '}
+                  <strong className="text-slate-800 dark:text-slate-100">
+                    {formatDateDisplayIST(selectedCalendar.createdAt.split('T')[0])}
+                  </strong>{' '}
+                  • AY <strong>{selectedCalendar.academicYearCode}</strong> • Version{' '}
+                  <strong>v{selectedCalendar.version}</strong> ({selectedCalendar.workingDays} working / {selectedCalendar.holidays} holidays)
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Kept permanently until manually deleted or replaced. The 1-year usage period is informational only.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => handleStartReplaceCalendar(selectedCalendar)}
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              >
+                Replace
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => setCalendarToDelete(selectedCalendar)}
+                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+              >
+                Delete
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* ========================================================================= */}
       {/* 2. STATS OVERVIEW CARDS                                                   */}
@@ -912,6 +987,21 @@ export const AcademicCalendarPage: React.FC = () => {
       {/* ========================================================================= */}
       {activeTab === 'upload' && (
         <div className="space-y-5">
+          {replaceTargetCalendar && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-[#0878D1]/25 bg-[#EAF4FC]/70 px-4 py-3 text-xs text-[#005A9E] sm:flex-row sm:items-center sm:justify-between dark:border-[#0878D1]/35 dark:bg-[#0878D1]/15 dark:text-[#7CC4FA]">
+              <span>
+                <strong>Replacing:</strong> {replaceTargetCalendar.fileName} (v{replaceTargetCalendar.version}). Your current active calendar remains preserved until the replacement is validated and activated.
+              </span>
+              <button
+                type="button"
+                onClick={() => setReplaceTargetCalendar(null)}
+                className="shrink-0 font-bold underline cursor-pointer"
+              >
+                Cancel Replacement
+              </button>
+            </div>
+          )}
+
           <Card>
             <div className="space-y-4">
               <div>
@@ -990,39 +1080,91 @@ export const AcademicCalendarPage: React.FC = () => {
             </div>
           </Card>
 
-          {/* Extracted Draft Review Preview (Before Saving) */}
+          {/* Extracted Draft Review Preview (Before Saving / Activation) */}
           {extractedDraftEntries.length > 0 && extractedMetadata && (
             <Card className="border-emerald-200 bg-emerald-50/20 dark:border-emerald-900/50">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                    <h4 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                      Extracted Calendar Review ({extractedDraftEntries.length} Dates)
-                    </h4>
+              <div className="space-y-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                      <h4 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                        Validation &amp; Preview ({extractedDraftEntries.length} Dates)
+                      </h4>
+                      <Badge variant="primary">AY {extractedMetadata.detectedAY}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                      File: <strong>{extractedMetadata.fileName}</strong> •{' '}
+                      {extractedMetadata.workingDays} Working Days • {extractedMetadata.holidays} Holidays •{' '}
+                      {extractedMetadata.uncertainCount} Uncertain
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    File: <strong>{extractedMetadata.fileName}</strong> • Detected Academic Year:{' '}
-                    <strong>{extractedMetadata.detectedAY}</strong>
-                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setExtractedDraftEntries([]);
+                        setExtractedMetadata(null);
+                        setPendingUploadFile(null);
+                        setReplaceTargetCalendar(null);
+                      }}
+                      disabled={isSavingDraft}
+                    >
+                      Discard
+                    </Button>
+                    <Button
+                      onClick={handleSaveExtractedDraft}
+                      disabled={isSavingDraft}
+                      leftIcon={<FileCheck className="h-4 w-4" />}
+                    >
+                      {isSavingDraft
+                        ? 'Saving...'
+                        : extractedMetadata.uncertainCount > 0
+                          ? 'Save Draft for Review'
+                          : replaceTargetCalendar
+                            ? 'Confirm & Replace Calendar'
+                            : 'Confirm & Activate Calendar'}
+                    </Button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setExtractedDraftEntries([]);
-                      setExtractedMetadata(null);
-                    }}
-                  >
-                    Discard
-                  </Button>
-                  <Button
-                    onClick={handleSaveExtractedDraft}
-                    leftIcon={<FileCheck className="h-4 w-4" />}
-                  >
-                    Save Extracted Calendar
-                  </Button>
+                {/* Preview Table (first 25 entries) */}
+                <div className="max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-500 dark:bg-slate-800">
+                      <tr>
+                        <th className="px-3 py-2">Date</th>
+                        <th className="px-3 py-2">Weekday</th>
+                        <th className="px-3 py-2">Day Order</th>
+                        <th className="px-3 py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {extractedDraftEntries.slice(0, 25).map((entry) => (
+                        <tr key={entry.id}>
+                          <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100">
+                            {formatDateDisplayIST(entry.date)}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{entry.weekday}</td>
+                          <td className="px-3 py-2">
+                            {entry.isHoliday ? '—' : entry.dayOrder ? `Day Order ${entry.dayOrder}` : 'Missing'}
+                          </td>
+                          <td className="px-3 py-2">
+                            {entry.isHoliday ? (
+                              <span className="font-semibold text-red-600 dark:text-red-400">
+                                {entry.holidayName || 'Holiday (*)'}
+                              </span>
+                            ) : entry.isUncertain ? (
+                              <span className="font-semibold text-amber-600 dark:text-amber-400">Needs Verification</span>
+                            ) : (
+                              <span className="text-slate-600 dark:text-slate-400">Instructional Day</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </Card>
@@ -1193,13 +1335,21 @@ export const AcademicCalendarPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
                     variant="secondary"
                     onClick={() => handleSelectCalendarVersion(cal)}
                   >
                     View Entries
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleStartReplaceCalendar(cal)}
+                    leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                  >
+                    Replace
                   </Button>
                   {cal.status !== 'active' && (
                     <Button
@@ -1213,6 +1363,14 @@ export const AcademicCalendarPage: React.FC = () => {
                       Activate
                     </Button>
                   )}
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => setCalendarToDelete(cal)}
+                    leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                  >
+                    Delete
+                  </Button>
                 </div>
               </div>
             ))}
@@ -1356,6 +1514,50 @@ export const AcademicCalendarPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* MODAL 3: CONFIRM MANUAL DELETE ACADEMIC CALENDAR                          */}
+      {/* ========================================================================= */}
+      <Modal
+        open={Boolean(calendarToDelete)}
+        onClose={() => setCalendarToDelete(null)}
+        title="Delete Academic Calendar"
+        subtitle="Manual deletion confirmation — no automatic deletion or expiry is used."
+        maxWidthClass="max-w-md"
+      >
+        {calendarToDelete && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-red-200 bg-red-50/70 p-3.5 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+              <p className="font-bold">
+                Delete &ldquo;{calendarToDelete.fileName}&rdquo; (v{calendarToDelete.version} — AY {calendarToDelete.academicYearCode})?
+              </p>
+              <p className="mt-1 leading-relaxed text-red-700 dark:text-red-300">
+                Only this selected academic calendar configuration and its associated uploaded file will be deleted. Student records, attendance history, representative accounts, and reminders will remain completely intact.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCalendarToDelete(null)}
+                disabled={isDeletingCalendar}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={handleConfirmDeleteCalendar}
+                disabled={isDeletingCalendar}
+                leftIcon={<Trash2 className="h-4 w-4" />}
+              >
+                {isDeletingCalendar ? 'Deleting...' : 'Delete Calendar'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* Toast Notification */}

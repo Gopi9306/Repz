@@ -74,6 +74,12 @@ export interface Semester {
   endDate: string;
   totalPeriodsPerDay: number;
   isActive: boolean;
+  sourceFileName?: string;
+  sourceFileType?: string;
+  sourceFileSize?: number;
+  sourceFileUrl?: string;
+  sourceStoragePath?: string;
+  uploadedAt?: string;
   createdAt?: string;
 }
 
@@ -238,6 +244,7 @@ export interface AcademicCalendar {
   fileType: CalendarFileType;
   fileSize: number;
   fileUrl?: string;
+  storagePath?: string;
   status: CalendarStatus;
   uploadedByRepId: string;
   uploadedByRepName: string;

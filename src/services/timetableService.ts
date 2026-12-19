@@ -5,6 +5,8 @@ import {
   Semester,
   Subject,
 } from '../types';
+import { storageService } from './storageService';
+import type { TimetableImportPreview } from './timetableParserService';
 
 const STORAGE_PREFIX = 'repz_tt_';
 
@@ -43,6 +45,12 @@ export const timetableService = {
             endDate: d.end_date,
             totalPeriodsPerDay: d.total_periods_per_day,
             isActive: d.is_active,
+            sourceFileName: d.source_file_name || undefined,
+            sourceFileType: d.source_file_type || undefined,
+            sourceFileSize: d.source_file_size || undefined,
+            sourceFileUrl: d.source_file_url || undefined,
+            sourceStoragePath: d.source_storage_path || undefined,
+            uploadedAt: d.uploaded_at || d.created_at,
             createdAt: d.created_at,
           }));
           localStorage.setItem(`${STORAGE_PREFIX}semesters_${classId}`, JSON.stringify(mapped));
@@ -167,6 +175,301 @@ export const timetableService = {
     localStorage.setItem(`${STORAGE_PREFIX}semesters_${classId}`, JSON.stringify(updated));
 
     return newSem;
+  },
+
+  /**
+   * Import or Replace a Semester Timetable from a validated Excel preview.
+   * Existing configuration stays active until the replacement is fully created and activated.
+   */
+  async importExcelTimetable(
+    classId: string,
+    meta: {
+      name: string;
+      academicYear: string;
+      startDate: string;
+      endDate: string;
+    },
+    preview: TimetableImportPreview,
+    rawFile?: File,
+    replaceSemesterId?: string
+  ): Promise<Semester> {
+    if (!preview.isValid) {
+      throw new Error(preview.errors[0] || 'Timetable Excel validation failed.');
+    }
+
+    const now = new Date().toISOString();
+    let uploadedUrl = '';
+    let uploadedPath = '';
+
+    if (rawFile) {
+      const uploadResult = await storageService.uploadFile(classId, 'timetables', rawFile);
+      uploadedUrl = uploadResult.fileUrl;
+      uploadedPath = uploadResult.storagePath;
+    }
+
+    let semesterId = `sem-${Date.now()}`;
+    const newSem: Semester = {
+      id: semesterId,
+      classId,
+      name: meta.name.trim(),
+      academicYear: meta.academicYear.trim(),
+      startDate: meta.startDate,
+      endDate: meta.endDate,
+      totalPeriodsPerDay: preview.totalPeriodsPerDay,
+      isActive: true,
+      sourceFileName: preview.fileName,
+      sourceFileType: 'excel',
+      sourceFileSize: preview.fileSize,
+      sourceFileUrl: uploadedUrl,
+      sourceStoragePath: uploadedPath,
+      uploadedAt: now,
+      createdAt: now,
+    };
+
+    if (isSupabaseConfigured && supabase) {
+      // 1. Insert new semester as inactive first so existing timetable remains untouched on failure
+      const fullInsertPayload = {
+        class_id: classId,
+        name: newSem.name,
+        academic_year: newSem.academicYear,
+        start_date: newSem.startDate,
+        end_date: newSem.endDate,
+        total_periods_per_day: newSem.totalPeriodsPerDay,
+        is_active: false,
+        source_file_name: preview.fileName,
+        source_file_type: 'excel',
+        source_file_size: preview.fileSize,
+        source_file_url: uploadedUrl,
+        source_storage_path: uploadedPath,
+        uploaded_at: now,
+      };
+
+      let insertedSem: { id: string } | null = null;
+      const firstAttempt = await supabase
+        .from('semesters')
+        .insert(fullInsertPayload)
+        .select('id')
+        .single();
+
+      if (firstAttempt.error && firstAttempt.error.code === 'PGRST204') {
+        // Fallback if optional source_file_* columns are not yet applied on remote DB
+        const fallbackAttempt = await supabase
+          .from('semesters')
+          .insert({
+            class_id: classId,
+            name: newSem.name,
+            academic_year: newSem.academicYear,
+            start_date: newSem.startDate,
+            end_date: newSem.endDate,
+            total_periods_per_day: newSem.totalPeriodsPerDay,
+            is_active: false,
+          })
+          .select('id')
+          .single();
+
+        if (fallbackAttempt.error) {
+          throw new Error(fallbackAttempt.error.message || 'Failed to create semester timetable.');
+        }
+        insertedSem = fallbackAttempt.data;
+      } else if (firstAttempt.error) {
+        throw new Error(firstAttempt.error.message || 'Failed to create semester timetable.');
+      } else {
+        insertedSem = firstAttempt.data;
+      }
+
+      if (insertedSem) {
+        semesterId = insertedSem.id;
+        newSem.id = insertedSem.id;
+      }
+
+      try {
+        // 2. Insert Day Orders
+        const dayOrderInserts = preview.dayOrderCodes.map((code, index) => ({
+          semester_id: semesterId,
+          code,
+          name: `Day Order ${code}`,
+          description: `Imported from ${preview.fileName}`,
+          sort_order: index,
+        }));
+
+        const { data: insertedDos, error: doError } = await supabase
+          .from('day_orders')
+          .insert(dayOrderInserts)
+          .select();
+
+        if (doError || !insertedDos) {
+          throw new Error(doError?.message || 'Failed to save day orders.');
+        }
+
+        // 3. Insert Subjects
+        const subjectIdByCode = new Map<string, string>();
+        if (preview.subjects.length > 0) {
+          const subjectInserts = preview.subjects.map((sub) => ({
+            semester_id: semesterId,
+            code: sub.code,
+            name: sub.name,
+            color: sub.color,
+            session_type: sub.sessionType,
+            faculty_name: sub.facultyName || '',
+          }));
+
+          const { data: insertedSubs, error: subError } = await supabase
+            .from('subjects')
+            .insert(subjectInserts)
+            .select();
+
+          if (subError) {
+            throw new Error(subError.message || 'Failed to save timetable subjects.');
+          }
+
+          (insertedSubs || []).forEach((s) => {
+            subjectIdByCode.set(s.code.toUpperCase(), s.id);
+          });
+        }
+
+        // 4. Insert all configured Timetable Period Slots (filling unassigned slots too)
+        const periodCount = Math.min(Math.max(preview.totalPeriodsPerDay || 5, 1), DEFAULT_PERIOD_TIMES.length);
+        const slotInserts = insertedDos.flatMap((dOrder) =>
+          DEFAULT_PERIOD_TIMES.slice(0, periodCount).map((t) => {
+            const matched = preview.slots.find(
+              (s) => s.dayOrderCode === dOrder.code && s.periodNumber === t.periodNumber
+            );
+            return {
+              semester_id: semesterId,
+              day_order_id: dOrder.id,
+              period_number: t.periodNumber,
+              start_time: matched?.startTime || t.startTime,
+              end_time: matched?.endTime || t.endTime,
+              subject_id: matched ? (subjectIdByCode.get(matched.subjectCode.toUpperCase()) || null) : null,
+              room: matched?.room || 'LH-302',
+              notes: '',
+            };
+          })
+        );
+
+        const { error: slotsError } = await supabase
+          .from('timetable_periods')
+          .insert(slotInserts);
+
+        if (slotsError) {
+          throw new Error(slotsError.message || 'Failed to save timetable period slots.');
+        }
+
+        // 5. Activate the newly created timetable only after all rows succeed
+        await supabase
+          .from('semesters')
+          .update({ is_active: false })
+          .eq('class_id', classId)
+          .neq('id', semesterId);
+
+        const { error: activateErr } = await supabase
+          .from('semesters')
+          .update({ is_active: true })
+          .eq('id', semesterId);
+
+        if (activateErr) {
+          throw new Error(activateErr.message || 'Failed to activate replacement timetable.');
+        }
+      } catch (err) {
+        // Rollback partial new semester so existing active configuration remains intact
+        await supabase.from('semesters').delete().eq('id', semesterId);
+        if (uploadedPath) {
+          await storageService.deleteFile(uploadedPath);
+        }
+        throw err;
+      }
+
+      // 6. If replacing an older semester, delete the old semester & its file only AFTER activation
+      if (replaceSemesterId && replaceSemesterId !== semesterId) {
+        await this.deleteSemester(classId, replaceSemesterId);
+      }
+    } else {
+      // Offline preview storage update
+      const doObjs: DayOrder[] = preview.dayOrderCodes.map((code, idx) => ({
+        id: `do-${semesterId}-${code}`,
+        semesterId,
+        code,
+        name: `Day Order ${code}`,
+        sortOrder: idx,
+      }));
+      const subObjs: Subject[] = preview.subjects.map((sub, idx) => ({
+        id: `sub-${semesterId}-${idx}`,
+        semesterId,
+        ...sub,
+      }));
+      const subByCode = new Map(subObjs.map((s) => [s.code.toUpperCase(), s]));
+      const slotObjs: PeriodSlot[] = doObjs.flatMap((dOrder) =>
+        DEFAULT_PERIOD_TIMES.slice(0, preview.totalPeriodsPerDay).map((t) => {
+          const matched = preview.slots.find(
+            (s) => s.dayOrderCode === dOrder.code && s.periodNumber === t.periodNumber
+          );
+          const sub = matched ? subByCode.get(matched.subjectCode.toUpperCase()) : undefined;
+          return {
+            id: `slot-${dOrder.id}-${t.periodNumber}`,
+            semesterId,
+            dayOrderId: dOrder.id,
+            periodNumber: t.periodNumber,
+            startTime: matched?.startTime || t.startTime,
+            endTime: matched?.endTime || t.endTime,
+            subjectId: sub?.id,
+            subjectCode: sub?.code,
+            subjectName: sub?.name,
+            sessionType: sub?.sessionType,
+            room: matched?.room || 'LH-302',
+          };
+        })
+      );
+
+      localStorage.setItem(`${STORAGE_PREFIX}day_orders_${semesterId}`, JSON.stringify(doObjs));
+      localStorage.setItem(`${STORAGE_PREFIX}subjects_${semesterId}`, JSON.stringify(subObjs));
+      localStorage.setItem(`${STORAGE_PREFIX}period_slots_${semesterId}`, JSON.stringify(slotObjs));
+
+      if (replaceSemesterId && replaceSemesterId !== semesterId) {
+        await this.deleteSemester(classId, replaceSemesterId);
+      }
+    }
+
+    const currentSems = await this.getSemesters(classId);
+    const merged = [
+      newSem,
+      ...currentSems
+        .filter((s) => s.id !== newSem.id && s.id !== replaceSemesterId)
+        .map((s) => ({ ...s, isActive: false })),
+    ];
+    localStorage.setItem(`${STORAGE_PREFIX}semesters_${classId}`, JSON.stringify(merged));
+    return newSem;
+  },
+
+  /**
+   * Manually delete ONLY the selected Semester Timetable and its associated uploaded file.
+   * Never deletes students, attendance history, representative accounts, or reminders.
+   */
+  async deleteSemester(classId: string, semesterId: string): Promise<void> {
+    const currentSems = await this.getSemesters(classId);
+    const target = currentSems.find((s) => s.id === semesterId);
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('semesters')
+        .delete()
+        .eq('id', semesterId)
+        .eq('class_id', classId);
+
+      if (error) {
+        throw new Error(error.message || 'Failed to delete semester timetable.');
+      }
+
+      if (target?.sourceStoragePath || target?.sourceFileUrl) {
+        await storageService.deleteFile(target.sourceStoragePath || target.sourceFileUrl);
+      }
+    }
+
+    localStorage.removeItem(`${STORAGE_PREFIX}day_orders_${semesterId}`);
+    localStorage.removeItem(`${STORAGE_PREFIX}subjects_${semesterId}`);
+    localStorage.removeItem(`${STORAGE_PREFIX}period_slots_${semesterId}`);
+
+    const remaining = currentSems.filter((s) => s.id !== semesterId);
+    localStorage.setItem(`${STORAGE_PREFIX}semesters_${classId}`, JSON.stringify(remaining));
   },
 
   /**
