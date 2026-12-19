@@ -1,8 +1,15 @@
 import pg from 'pg';
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 
-const env = readFileSync('.env', 'utf-8');
-const connectionString = env.match(/SUPABASE_DB_URL=(.*)/)?.[1]?.trim();
+const env = existsSync('.env') ? readFileSync('.env', 'utf-8') : '';
+const connectionString =
+  process.env.SUPABASE_DB_URL ||
+  env.match(/^SUPABASE_DB_URL=(.*)$/m)?.[1]?.trim();
+
+if (!connectionString) {
+  console.error('Error: SUPABASE_DB_URL is not configured in .env');
+  process.exit(1);
+}
 
 const client = new pg.Client({
   connectionString,

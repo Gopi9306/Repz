@@ -1,8 +1,8 @@
 # Permanent Workflow: Automatic Supabase Database Migrations (Repz)
 
 ## Project Database Target
-- **Supabase Host**: `db.zxvteyhdbcifwwszhqgt.supabase.co:5432`
-- **Project Ref**: `zxvteyhdbcifwwszhqgt`
+- **Supabase Host**: Pending new Supabase project connection
+- **Project Ref**: Unlinked (configure in `.env` before running migrations)
 - **Configuration**: Direct DB connection configured via `SUPABASE_DB_URL` in `.env`.
 
 ## Core Inviolable Rules
