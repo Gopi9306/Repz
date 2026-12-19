@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   BookOpen,
@@ -18,6 +19,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { repzKeys } from '../lib/queryClient';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   DayOrder,
@@ -44,6 +46,8 @@ import { Toast } from '../components/ui/Toast';
 export const TimetableSetupPage: React.FC = () => {
   const { classProfile } = useAuth();
   const classId = classProfile.id;
+  const qc = useQueryClient();
+  const hasMountedRef = useRef(false);
 
   // State
   const [semesters, setSemesters] = useState<Semester[]>([]);
@@ -133,6 +137,11 @@ export const TimetableSetupPage: React.FC = () => {
         setSubjects([]);
         setPeriodSlots([]);
       }
+      if (hasMountedRef.current) {
+        qc.invalidateQueries({ queryKey: repzKeys.semesters(classId) });
+        qc.invalidateQueries({ queryKey: ['repz', 'semester'] });
+      }
+      hasMountedRef.current = true;
     } catch (err) {
       console.error('Failed to load timetable:', err);
     } finally {

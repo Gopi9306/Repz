@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   Bell,
@@ -13,7 +14,8 @@ import {
   Users2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { repzKeys } from '../lib/queryClient';
+import { useRemindersQuery } from '../hooks/useRepzQueries';
 import { ReminderCategory, ReminderItem, ReminderPriority } from '../types';
 import { remindersService } from '../services/remindersService';
 import { googleCalendarService } from '../services/googleCalendarService';
@@ -30,10 +32,16 @@ type ViewTab = 'upcoming' | 'completed' | 'all';
 export const RemindersPage: React.FC = () => {
   const { activeRep, coRep, classProfile } = useAuth();
   const classId = classProfile.id;
+  const qc = useQueryClient();
 
-  // Data states
-  const [reminders, setReminders] = useState<ReminderItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // Cached query via TanStack Query
+  const {
+    data: reminders = [],
+    isLoading: isRemindersLoading,
+    isFetching: isRemindersFetching,
+    refetch: refetchReminders,
+  } = useRemindersQuery(classId);
+  const isLoading = isRemindersLoading && reminders.length === 0;
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Tabs & Filters
@@ -58,38 +66,9 @@ export const RemindersPage: React.FC = () => {
   });
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Load reminders from Supabase
-  const loadReminders = async () => {
-    setIsLoading(true);
-    try {
-      const data = await remindersService.getReminders(classId);
-      setReminders(data);
-    } catch (err) {
-      console.error('Failed to load reminders:', err);
-    } finally {
-      setIsLoading(false);
-    }
+  const loadReminders = () => {
+    refetchReminders();
   };
-
-  useEffect(() => {
-    loadReminders();
-
-    const client = supabase;
-    if (isSupabaseConfigured && client) {
-      const channel = client
-        .channel(`reminders-realtime-${classId}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'reminders', filter: `class_id=eq.${classId}` },
-          () => loadReminders()
-        )
-        .subscribe();
-
-      return () => {
-        client.removeChannel(channel);
-      };
-    }
-  }, [classId]);
 
   // Derived filtered reminders
   const filteredReminders = useMemo(() => {
@@ -120,7 +99,9 @@ export const RemindersPage: React.FC = () => {
         completed: nextStatus,
       });
 
-      setReminders((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
+      qc.setQueryData<ReminderItem[]>(repzKeys.reminders(classId), (prev = []) =>
+        prev.map((r) => (r.id === item.id ? updated : r))
+      );
       setToastMsg(
         nextStatus
           ? `Marked "${item.title}" as completed.`
@@ -136,7 +117,9 @@ export const RemindersPage: React.FC = () => {
   const handleDeleteReminder = async (item: ReminderItem) => {
     try {
       await remindersService.deleteReminder(classId, item.id);
-      setReminders((prev) => prev.filter((r) => r.id !== item.id));
+      qc.setQueryData<ReminderItem[]>(repzKeys.reminders(classId), (prev = []) =>
+        prev.filter((r) => r.id !== item.id)
+      );
       setToastMsg(`Removed reminder "${item.title}".`);
     } catch (err) {
       console.error(err);
@@ -194,7 +177,9 @@ export const RemindersPage: React.FC = () => {
           assignedToRepId: formData.assignedToRepId,
         });
 
-        setReminders((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        qc.setQueryData<ReminderItem[]>(repzKeys.reminders(classId), (prev = []) =>
+          prev.map((r) => (r.id === updated.id ? updated : r))
+        );
         setEditingReminder(null);
         setToastMsg(`Updated reminder "${updated.title}".`);
       } else {
@@ -208,7 +193,7 @@ export const RemindersPage: React.FC = () => {
           assignedToRepId: formData.assignedToRepId,
         });
 
-        setReminders((prev) => [created, ...prev]);
+        qc.setQueryData<ReminderItem[]>(repzKeys.reminders(classId), (prev = []) => [created, ...prev]);
         setCreateModalOpen(false);
         setToastMsg(`Created reminder "${created.title}". Shared with Co-Rep.`);
       }
@@ -239,7 +224,9 @@ export const RemindersPage: React.FC = () => {
         googleCalendarSyncedAt: new Date().toISOString(),
       });
 
-      setReminders((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
+      qc.setQueryData<ReminderItem[]>(repzKeys.reminders(classId), (prev = []) =>
+        prev.map((r) => (r.id === item.id ? updated : r))
+      );
       setToastMsg(
         `Added "${item.title}" to Google Calendar! (${classProfile.classCode})`
       );
@@ -300,7 +287,7 @@ export const RemindersPage: React.FC = () => {
               className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
               title="Refresh reminders"
             >
-              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${isLoading || isRemindersFetching ? 'animate-spin' : ''}`} />
             </button>
 
             <Button

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   AlertTriangle,
@@ -23,6 +24,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { repzKeys } from '../lib/queryClient';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   AcademicCalendar,
@@ -45,6 +47,8 @@ import { Toast } from '../components/ui/Toast';
 export const AcademicCalendarPage: React.FC = () => {
   const { activeRep, classProfile } = useAuth();
   const classId = classProfile.id;
+  const qc = useQueryClient();
+  const hasMountedRef = useRef(false);
 
   // 1. Academic Years & Calendars State
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
@@ -123,6 +127,11 @@ export const AcademicCalendarPage: React.FC = () => {
       } else {
         setCalendarEntries([]);
       }
+      if (hasMountedRef.current) {
+        qc.invalidateQueries({ queryKey: ['repz', classId, 'date-status'] });
+        qc.invalidateQueries({ queryKey: repzKeys.calendars(classId) });
+      }
+      hasMountedRef.current = true;
     } catch (err) {
       console.error('Error loading calendar data:', err);
     }

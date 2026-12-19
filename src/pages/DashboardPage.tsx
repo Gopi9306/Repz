@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowRight,
@@ -20,22 +21,25 @@ import {
   Users2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { repzKeys } from '../lib/queryClient';
 import {
-  AttendanceSessionRecord,
+  useAllSessionsQuery,
+  useDailyDayOrderQuery,
+  useDateStatusQuery,
+  useDayOrdersQuery,
+  usePeriodSlotsQuery,
+  useRemindersQuery,
+  useSemestersQuery,
+  useStudentsQuery,
+} from '../hooks/useRepzQueries';
+import {
   DayOrder,
-  PeriodSlot,
   ReminderCategory,
   ReminderItem,
   ReminderPriority,
-  ResolvedCalendarDateStatus,
-  Student,
 } from '../types';
-import { studentService } from '../services/studentService';
 import { timetableService } from '../services/timetableService';
-import { attendanceService } from '../services/attendanceService';
 import { remindersService } from '../services/remindersService';
-import { calendarService } from '../services/calendarService';
 import { formatDateDisplayIST, getTodayDateIST } from '../utils/retentionUtils';
 import { Avatar } from '../components/ui/Avatar';
 import { Badge } from '../components/ui/Badge';
@@ -49,15 +53,40 @@ export const DashboardPage: React.FC = () => {
   const { activeRep, coRep, classProfile } = useAuth();
   const classId = classProfile.id;
   const navigate = useNavigate();
+  const qc = useQueryClient();
 
-  // State: Core data
-  const [students, setStudents] = useState<Student[]>([]);
-  const [sessions, setSessions] = useState<AttendanceSessionRecord[]>([]);
-  const [dayOrders, setDayOrders] = useState<DayOrder[]>([]);
-  const [periodSlots, setPeriodSlots] = useState<PeriodSlot[]>([]);
-  const [selectedDayOrder, setSelectedDayOrder] = useState<DayOrder | null>(null);
-  const [liveReminders, setLiveReminders] = useState<ReminderItem[]>([]);
-  const [todayCalendarStatus, setTodayCalendarStatus] = useState<ResolvedCalendarDateStatus | null>(null);
+  const todayDate = useMemo(() => getTodayDateIST(), []);
+  const [manualDayOrder, setManualDayOrder] = useState<DayOrder | null>(null);
+
+  // Essential & secondary queries load independently from shared TanStack Query cache
+  const { data: sems = [] } = useSemestersQuery(classId);
+  const currentSem = useMemo(() => sems.find((s) => s.isActive) || sems[0], [sems]);
+
+  const { data: dayOrders = [] } = useDayOrdersQuery(currentSem?.id);
+  const { data: periodSlots = [] } = usePeriodSlotsQuery(currentSem?.id);
+  const { data: todayCalendarStatus = null } = useDateStatusQuery(classId, todayDate);
+  const { data: savedDailyDayOrder = null } = useDailyDayOrderQuery(classId, todayDate);
+
+  const { data: sessions = [] } = useAllSessionsQuery(classId);
+  const { data: liveReminders = [] } = useRemindersQuery(classId);
+  const { data: students = [] } = useStudentsQuery(classId);
+
+  // Resolve today's day order purely in memory without trigger-loop DB writes
+  const selectedDayOrder = useMemo<DayOrder | null>(() => {
+    if (manualDayOrder) return manualDayOrder;
+    if (dayOrders.length === 0) return null;
+    if (todayCalendarStatus?.canMarkAttendance && todayCalendarStatus.dayOrder) {
+      const matched = dayOrders.find(
+        (d) => d.code.toUpperCase() === todayCalendarStatus.dayOrder.toUpperCase()
+      );
+      if (matched) return matched;
+    }
+    if (savedDailyDayOrder) {
+      const matchedSaved = dayOrders.find((d) => d.id === savedDailyDayOrder.id);
+      if (matchedSaved) return matchedSaved;
+    }
+    return dayOrders[0] || null;
+  }, [manualDayOrder, dayOrders, todayCalendarStatus, savedDailyDayOrder]);
 
   // Quick Add Reminder Modal State
   const [addReminderModalOpen, setAddReminderModalOpen] = useState(false);
@@ -74,103 +103,12 @@ export const DashboardPage: React.FC = () => {
   const [isSubmittingReminder, setIsSubmittingReminder] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const todayDate = useMemo(() => getTodayDateIST(), []);
-
-  // 1. Load all live data
-  const loadDashboardData = async () => {
-    try {
-      const [studentList, sessionList, sems, reminderList, calendarStatus] = await Promise.all([
-        studentService.getStudents(classId),
-        attendanceService.getAllSessions(classId),
-        timetableService.getSemesters(classId),
-        remindersService.getReminders(classId),
-        calendarService.resolveDateStatus(classId, todayDate),
-      ]);
-
-      setStudents(studentList);
-      setSessions(sessionList);
-      setLiveReminders(reminderList);
-      setTodayCalendarStatus(calendarStatus);
-
-      const currentSem = sems.find((s) => s.isActive) || sems[0];
-
-      if (currentSem) {
-        const [dos, slots] = await Promise.all([
-          timetableService.getDayOrders(currentSem.id),
-          timetableService.getPeriodSlots(currentSem.id),
-        ]);
-        setDayOrders(dos);
-        setPeriodSlots(slots);
-
-        // Fetch or initialize today's day order (Give priority to approved calendar day order if present)
-        if (calendarStatus.canMarkAttendance && calendarStatus.dayOrder && dos.length > 0) {
-          const matched = dos.find(
-            (d) => d.code.toUpperCase() === calendarStatus.dayOrder?.toUpperCase()
-          );
-          if (matched) {
-            setSelectedDayOrder(matched);
-            await timetableService.setDailyDayOrder(classId, todayDate, matched, activeRep.id);
-          }
-        } else {
-          const savedDo = await timetableService.getDailyDayOrder(classId, todayDate);
-          if (savedDo) {
-            setSelectedDayOrder(savedDo);
-          } else if (dos.length > 0) {
-            setSelectedDayOrder(dos[0]);
-            await timetableService.setDailyDayOrder(classId, todayDate, dos[0], activeRep.id);
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load dashboard data:', err);
-    }
-  };
-
-  useEffect(() => {
-    loadDashboardData();
-
-    const client = supabase;
-    if (isSupabaseConfigured && client) {
-      const channel = client
-        .channel(`dashboard-realtime-${classId}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'attendance_sessions', filter: `class_id=eq.${classId}` },
-          () => loadDashboardData()
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'daily_day_order_logs', filter: `class_id=eq.${classId}` },
-          () => loadDashboardData()
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'reminders', filter: `class_id=eq.${classId}` },
-          () => loadDashboardData()
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'students', filter: `class_id=eq.${classId}` },
-          () => loadDashboardData()
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'calendar_overrides', filter: `class_id=eq.${classId}` },
-          () => loadDashboardData()
-        )
-        .subscribe();
-
-      return () => {
-        client.removeChannel(channel);
-      };
-    }
-  }, [classId, todayDate]);
-
   // Handle Day Order Switching directly from Dashboard
   const handleSelectDayOrder = async (doItem: DayOrder) => {
-    setSelectedDayOrder(doItem);
+    setManualDayOrder(doItem);
     try {
       await timetableService.setDailyDayOrder(classId, todayDate, doItem, activeRep.id);
+      qc.setQueryData(repzKeys.dailyDayOrder(classId, todayDate), doItem);
       setToastMessage(`Today set to ${doItem.name} (${doItem.code})`);
     } catch (err) {
       console.error('Error saving today day order:', err);
@@ -249,7 +187,7 @@ export const DashboardPage: React.FC = () => {
         assignedToRepId: 'both',
       });
 
-      setLiveReminders((prev) => [created, ...prev]);
+      qc.setQueryData<ReminderItem[]>(repzKeys.reminders(classId), (prev = []) => [created, ...prev]);
       setAddReminderModalOpen(false);
       setNewTitle('');
       setNewDescription('');

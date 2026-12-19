@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BookOpen,
@@ -15,10 +15,8 @@ import {
   UserX,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { AttendanceSessionRecord, Student } from '../types';
-import { attendanceService } from '../services/attendanceService';
-import { studentService } from '../services/studentService';
+import { useAllSessionsQuery, useStudentsQuery } from '../hooks/useRepzQueries';
+import { AttendanceSessionRecord } from '../types';
 import {
   formatDateDisplayIST,
   getRetentionCutoffDateIST,
@@ -40,10 +38,20 @@ export const AttendanceHistoryPage: React.FC = () => {
   const classId = classProfile.id;
   const navigate = useNavigate();
 
-  // State
-  const [sessions, setSessions] = useState<AttendanceSessionRecord[]>([]);
-  const [students, setStudents] = useState<Student[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const {
+    data: sessions = [],
+    isLoading: isSessionsLoading,
+    isFetching: isSessionsFetching,
+    refetch: refetchSessions,
+  } = useAllSessionsQuery(classId);
+  const {
+    data: students = [],
+    isLoading: isStudentsLoading,
+    isFetching: isStudentsFetching,
+    refetch: refetchStudents,
+  } = useStudentsQuery(classId);
+  const isLoading = (isSessionsLoading || isStudentsLoading) && sessions.length === 0;
+  const isRefreshing = isSessionsFetching || isStudentsFetching;
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -59,42 +67,10 @@ export const AttendanceHistoryPage: React.FC = () => {
   const cutoffDateIST = useMemo(() => getRetentionCutoffDateIST(7), []);
   const retentionDates = useMemo(() => getRetentionDateRange(7), []);
 
-  // Load live attendance records
-  const loadHistory = async () => {
-    setIsLoading(true);
-    try {
-      const [fetchedSessions, fetchedStudents] = await Promise.all([
-        attendanceService.getAllSessions(classId),
-        studentService.getStudents(classId),
-      ]);
-      setSessions(fetchedSessions);
-      setStudents(fetchedStudents);
-    } catch (err) {
-      console.error('Failed to load attendance history:', err);
-    } finally {
-      setIsLoading(false);
-    }
+  const loadHistory = () => {
+    refetchSessions();
+    refetchStudents();
   };
-
-  useEffect(() => {
-    loadHistory();
-
-    const client = supabase;
-    if (isSupabaseConfigured && client) {
-      const channel = client
-        .channel(`attendance-history-realtime-${classId}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'attendance_sessions', filter: `class_id=eq.${classId}` },
-          () => loadHistory()
-        )
-        .subscribe();
-
-      return () => {
-        client.removeChannel(channel);
-      };
-    }
-  }, [classId]);
 
   // Unique list of subjects present in the records for filtering
   const availableSubjects = useMemo(() => {
@@ -256,7 +232,7 @@ export const AttendanceHistoryPage: React.FC = () => {
               className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
               title="Refresh attendance records"
             >
-              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${isLoading || isRefreshing ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>

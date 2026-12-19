@@ -206,6 +206,9 @@ create index if not exists idx_att_sess_class_date on public.attendance_sessions
 create index if not exists idx_att_sess_period on public.attendance_sessions(class_id, date, period_number);
 create index if not exists idx_att_entries_session on public.attendance_entries(session_id);
 create index if not exists idx_att_entries_student on public.attendance_entries(student_id);
+create index if not exists idx_att_entries_session_student_status on public.attendance_entries(session_id, student_id, status);
+create index if not exists idx_students_class_reg on public.students(class_id, register_number);
+create index if not exists idx_semesters_class_active on public.semesters(class_id, is_active);
 
 -- 6. REMINDERS TABLE
 create table if not exists public.reminders (
@@ -232,6 +235,7 @@ create table if not exists public.reminders (
 
 create index if not exists idx_reminders_class_id on public.reminders(class_id);
 create index if not exists idx_reminders_due_date on public.reminders(due_date);
+create index if not exists idx_reminders_completed_due on public.reminders(class_id, completed, due_date);
 create index if not exists idx_reminders_category on public.reminders(category);
 create index if not exists idx_reminders_gcal_id on public.reminders(google_calendar_event_id);
 

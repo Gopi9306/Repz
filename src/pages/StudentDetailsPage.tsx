@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowDownAZ,
@@ -20,7 +21,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { repzKeys } from '../lib/queryClient';
+import { useCustomColumnsQuery, useStudentsQuery } from '../hooks/useRepzQueries';
 import { CustomColumn, Student } from '../types';
 import { studentService } from '../services/studentService';
 import {
@@ -44,11 +46,22 @@ type ViewMode = 'list' | 'spreadsheet';
 export const StudentDetailsPage: React.FC = () => {
   const { classProfile } = useAuth();
   const classId = classProfile.id;
+  const qc = useQueryClient();
 
-  // Data states
-  const [students, setStudents] = useState<Student[]>([]);
-  const [customColumns, setCustomColumns] = useState<CustomColumn[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // Cached queries via TanStack Query
+  const {
+    data: students = [],
+    isLoading: isStudentsLoading,
+    isFetching: isStudentsFetching,
+    refetch: refetchStudents,
+  } = useStudentsQuery(classId);
+  const {
+    data: customColumns = [],
+    isLoading: isColsLoading,
+    refetch: refetchCols,
+  } = useCustomColumnsQuery(classId);
+  const isLoading = (isStudentsLoading || isColsLoading) && students.length === 0;
+  const isRefreshing = isStudentsFetching;
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Search, filter & sorting
@@ -96,47 +109,11 @@ export const StudentDetailsPage: React.FC = () => {
   const [spreadsheetEdits, setSpreadsheetEdits] = useState<Record<string, Partial<Student>>>({});
   const [isSavingSpreadsheet, setIsSavingSpreadsheet] = useState(false);
 
-  // Load students & columns on mount
+  // Refresh students & columns on demand
   const loadData = async () => {
-    setIsLoading(true);
-    try {
-      const [fetchedStudents, fetchedCols] = await Promise.all([
-        studentService.getStudents(classId),
-        studentService.getCustomColumns(classId),
-      ]);
-      setStudents(fetchedStudents);
-      setCustomColumns(fetchedCols);
-    } catch (err) {
-      console.error('Failed to load students:', err);
-    } finally {
-      setIsLoading(false);
-    }
+    await Promise.all([refetchStudents(), refetchCols()]);
+    qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
   };
-
-  useEffect(() => {
-    loadData();
-
-    const client = supabase;
-    if (isSupabaseConfigured && client) {
-      const channel = client
-        .channel(`students-realtime-${classId}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'students', filter: `class_id=eq.${classId}` },
-          () => loadData()
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'class_custom_columns', filter: `class_id=eq.${classId}` },
-          () => loadData()
-        )
-        .subscribe();
-
-      return () => {
-        client.removeChannel(channel);
-      };
-    }
-  }, [classId]);
 
   // Derived filtered & sorted list
   const processedStudents = useMemo(() => {
@@ -232,7 +209,8 @@ export const StudentDetailsPage: React.FC = () => {
         extraData: newStudentData.extraData,
       });
 
-      setStudents((prev) => [added, ...prev]);
+      qc.setQueryData<Student[]>(repzKeys.students(classId), (prev = []) => [added, ...prev]);
+      qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
       setAddModalOpen(false);
       setNewStudentData({
         registerNumber: '',
@@ -283,7 +261,10 @@ export const StudentDetailsPage: React.FC = () => {
         extraData: editStudent.extraData,
       });
 
-      setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      qc.setQueryData<Student[]>(repzKeys.students(classId), (prev = []) =>
+        prev.map((s) => (s.id === updated.id ? updated : s))
+      );
+      qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
       setEditStudent(null);
       setToastMsg(`Updated details for "${updated.name}".`);
     } catch (err: unknown) {
@@ -296,7 +277,10 @@ export const StudentDetailsPage: React.FC = () => {
     if (!deleteConfirmStudent) return;
     try {
       await studentService.deleteStudent(classId, deleteConfirmStudent.id);
-      setStudents((prev) => prev.filter((s) => s.id !== deleteConfirmStudent.id));
+      qc.setQueryData<Student[]>(repzKeys.students(classId), (prev = []) =>
+        prev.filter((s) => s.id !== deleteConfirmStudent.id)
+      );
+      qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
       setToastMsg(`Deleted student record for "${deleteConfirmStudent.name}".`);
     } catch (err) {
       console.error(err);
@@ -326,7 +310,7 @@ export const StudentDetailsPage: React.FC = () => {
         key,
         dataType: newColType,
       });
-      setCustomColumns((prev) => [...prev, created]);
+      qc.setQueryData<CustomColumn[]>(repzKeys.customColumns(classId), (prev = []) => [...prev, created]);
       setNewColName('');
       setToastMsg(`Added custom column "${created.name}".`);
     } catch (err) {
@@ -339,7 +323,9 @@ export const StudentDetailsPage: React.FC = () => {
   const handleDeleteCustomColumn = async (colKey: string, colName: string) => {
     try {
       await studentService.deleteCustomColumn(classId, colKey);
-      setCustomColumns((prev) => prev.filter((c) => c.key !== colKey));
+      qc.setQueryData<CustomColumn[]>(repzKeys.customColumns(classId), (prev = []) =>
+        prev.filter((c) => c.key !== colKey)
+      );
       setToastMsg(`Removed column "${colName}".`);
     } catch (err) {
       console.error(err);
@@ -609,7 +595,7 @@ export const StudentDetailsPage: React.FC = () => {
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-[#0878D1] dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-400 dark:hover:bg-[#172434] cursor-pointer"
             title="Refresh list from Supabase"
           >
-            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 ${isLoading || isRefreshing ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>

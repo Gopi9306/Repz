@@ -23,7 +23,10 @@ export const attendanceService = {
         const { data: sessions, error } = await supabase
           .from('attendance_sessions')
           .select(`
-            *,
+            id, class_id, semester_id, date, day_order_id, day_order_code,
+            period_number, time_range, subject_id, subject_code, subject_name, room,
+            total_students, present_count, absent_count,
+            marked_by_rep_id, marked_by_rep_name, marked_at, updated_at,
             entries:attendance_entries (student_id, status)
           `)
           .eq('class_id', classId)
@@ -197,7 +200,10 @@ export const attendanceService = {
         const { data: sessions, error } = await supabase
           .from('attendance_sessions')
           .select(`
-            *,
+            id, class_id, semester_id, date, day_order_id, day_order_code,
+            period_number, time_range, subject_id, subject_code, subject_name, room,
+            total_students, present_count, absent_count,
+            marked_by_rep_id, marked_by_rep_name, marked_at, updated_at,
             entries:attendance_entries (student_id, status)
           `)
           .eq('class_id', classId)
@@ -276,43 +282,41 @@ export const attendanceService = {
     },
     isEditing = false
   ): Promise<AttendanceSessionRecord> {
-    const allSessions = await this.getAllSessions(classId);
-
-    // Duplicate Check: Same class, date, and period
-    const existingIndex = allSessions.findIndex(
-      (s) =>
-        s.date === sessionData.date &&
-        s.periodNumber === sessionData.periodNumber &&
-        (sessionData.id ? s.id !== sessionData.id : true)
-    );
-
-    if (existingIndex !== -1 && !isEditing) {
-      throw new Error(
-        `Duplicate Attendance Record: Attendance for Period ${sessionData.periodNumber} on ${sessionData.date} has already been marked by ${allSessions[existingIndex].markedByRepName}.`
-      );
-    }
-
-    // Calculate present and absent counts
+    // Calculate present and absent counts upfront
     const statusEntries = Object.entries(sessionData.studentStatuses);
     const totalStudents = statusEntries.length;
     const absentStudentIds = statusEntries
-      .filter(([_, st]) => st === 'absent')
+      .filter(([, st]) => st === 'absent')
       .map(([id]) => id);
     const presentStudentIds = statusEntries
-      .filter(([_, st]) => st === 'present')
+      .filter(([, st]) => st === 'present')
       .map(([id]) => id);
     const absentCount = absentStudentIds.length;
     const presentCount = totalStudents - absentCount;
 
     const now = new Date().toISOString();
-    let effectiveSessionId = sessionData.id && !sessionData.id.startsWith('att-')
-      ? sessionData.id
-      : (existingIndex !== -1 && !allSessions[existingIndex].id.startsWith('att-')
-          ? allSessions[existingIndex].id
-          : undefined);
+    let effectiveSessionId =
+      sessionData.id && !sessionData.id.startsWith('att-') ? sessionData.id : undefined;
+    let markedAtTimestamp = now;
 
-    // Save permanently to Supabase
+    // Save permanently to Supabase with single-row duplicate check
     if (isSupabaseConfigured && supabase) {
+      if (!isEditing) {
+        const { data: existingRow } = await supabase
+          .from('attendance_sessions')
+          .select('id, marked_by_rep_name, marked_at')
+          .eq('class_id', classId)
+          .eq('date', sessionData.date)
+          .eq('period_number', sessionData.periodNumber)
+          .maybeSingle();
+
+        if (existingRow && existingRow.id !== effectiveSessionId) {
+          throw new Error(
+            `Duplicate Attendance Record: Attendance for Period ${sessionData.periodNumber} on ${sessionData.date} has already been marked by ${existingRow.marked_by_rep_name}.`
+          );
+        }
+      }
+
       const { data: upsertedSession, error: sessionError } = await supabase
         .from('attendance_sessions')
         .upsert(
@@ -338,7 +342,7 @@ export const attendanceService = {
           },
           { onConflict: 'class_id, date, period_number' }
         )
-        .select()
+        .select('id, marked_at')
         .single();
 
       if (sessionError) {
@@ -347,6 +351,7 @@ export const attendanceService = {
 
       if (upsertedSession) {
         effectiveSessionId = upsertedSession.id;
+        markedAtTimestamp = upsertedSession.marked_at || now;
       }
 
       // Save individual student entries
@@ -362,8 +367,27 @@ export const attendanceService = {
           .upsert(entriesPayload, { onConflict: 'session_id, student_id' });
 
         if (entriesError) {
-          throw new Error(entriesError.message || 'Failed to record student attendance entries in database.');
+          throw new Error(
+            entriesError.message || 'Failed to record student attendance entries in database.'
+          );
         }
+      }
+    } else {
+      // Offline/local duplicate check
+      const allSessions = await this.getAllSessions(classId);
+      const existingIndex = allSessions.findIndex(
+        (s) =>
+          s.date === sessionData.date &&
+          s.periodNumber === sessionData.periodNumber &&
+          (sessionData.id ? s.id !== sessionData.id : true)
+      );
+      if (existingIndex !== -1 && !isEditing) {
+        throw new Error(
+          `Duplicate Attendance Record: Attendance for Period ${sessionData.periodNumber} on ${sessionData.date} has already been marked by ${allSessions[existingIndex].markedByRepName}.`
+        );
+      }
+      if (existingIndex !== -1) {
+        markedAtTimestamp = allSessions[existingIndex].markedAt;
       }
     }
 
@@ -386,7 +410,7 @@ export const attendanceService = {
       absentCount,
       markedByRepId: sessionData.markedByRepId,
       markedByRepName: sessionData.markedByRepName,
-      markedAt: existingIndex !== -1 ? allSessions[existingIndex].markedAt : now,
+      markedAt: markedAtTimestamp,
       updatedAt: now,
       absentStudentIds,
       presentStudentIds,
@@ -394,24 +418,26 @@ export const attendanceService = {
       synced: true,
     };
 
-    // Update local cache
-    let updatedSessions: AttendanceSessionRecord[];
-    const targetIdx = allSessions.findIndex(
-      (s) =>
-        s.id === newRecord.id ||
-        (s.date === newRecord.date && s.periodNumber === newRecord.periodNumber)
-    );
-
-    if (targetIdx !== -1) {
-      updatedSessions = allSessions.map((s, idx) => (idx === targetIdx ? newRecord : s));
-    } else {
-      updatedSessions = [newRecord, ...allSessions];
+    // Update local cache without blocking on extra network roundtrip
+    try {
+      const cached = localStorage.getItem(`${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`);
+      const existingCache: AttendanceSessionRecord[] = cached ? JSON.parse(cached) : [];
+      const targetIdx = existingCache.findIndex(
+        (s) =>
+          s.id === newRecord.id ||
+          (s.date === newRecord.date && s.periodNumber === newRecord.periodNumber)
+      );
+      const updatedSessions =
+        targetIdx !== -1
+          ? existingCache.map((s, idx) => (idx === targetIdx ? newRecord : s))
+          : [newRecord, ...existingCache];
+      localStorage.setItem(
+        `${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`,
+        JSON.stringify(updatedSessions)
+      );
+    } catch {
+      // ignore local cache write error
     }
-
-    localStorage.setItem(
-      `${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`,
-      JSON.stringify(updatedSessions)
-    );
 
     return newRecord;
   },

@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { queryClient } from '../lib/queryClient';
 import {
   fetchRepresentativeClassData,
   requestPasswordReset as apiRequestPasswordReset,
@@ -41,14 +42,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const verifiedUserIdRef = useRef<string | null>(null);
+  const verifyingUserIdRef = useRef<string | null>(null);
 
   // Initialize session & auth listener
   useEffect(() => {
     let isMounted = true;
+    let unsubscribeAuth: (() => void) | null = null;
 
     async function initAuth() {
-      setIsLoading(true);
-
       // If Supabase is configured, use live Supabase Auth
       if (isSupabaseConfigured && supabase) {
         try {
@@ -61,6 +63,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await verifyRepresentative(initialSession.user);
           } else {
             if (isMounted) {
+              verifiedUserIdRef.current = null;
               setIsAuthenticated(false);
               setIsLoading(false);
             }
@@ -68,6 +71,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch (err: unknown) {
           console.error('Session retrieval error:', err);
           if (isMounted) {
+            verifiedUserIdRef.current = null;
             setIsAuthenticated(false);
             setIsLoading(false);
           }
@@ -81,18 +85,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUser(currentSession?.user ?? null);
 
             if (event === 'SIGNED_IN' && currentSession?.user) {
-              setIsLoading(true);
+              // Avoid full-screen loading unmounts if this user is already verified
+              if (verifiedUserIdRef.current === currentSession.user.id) {
+                return;
+              }
               await verifyRepresentative(currentSession.user);
             } else if (event === 'SIGNED_OUT') {
+              verifiedUserIdRef.current = null;
+              queryClient.clear();
               setIsAuthenticated(false);
               setIsLoading(false);
             }
           }
         );
 
-        return () => {
+        unsubscribeAuth = () => {
           authListener.subscription.unsubscribe();
         };
+        if (!isMounted) {
+          unsubscribeAuth();
+        }
       } else {
         // In preview/local mode when Supabase is not configured yet
         const savedRepIdentifier = localStorage.getItem(LOCAL_SESSION_KEY);
@@ -109,6 +121,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       isMounted = false;
+      if (unsubscribeAuth) {
+        unsubscribeAuth();
+      }
     };
   }, []);
 
@@ -117,35 +132,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * Only authorized representative accounts are granted access.
    */
   async function verifyRepresentative(authUser: User) {
-    const email = authUser.email;
-    if (!email) {
-      setAuthError('User profile does not provide a valid email address.');
-      setIsAuthenticated(false);
-      setIsLoading(false);
-      await signOutFromSupabase();
-      return;
-    }
+    if (verifyingUserIdRef.current === authUser.id) return;
+    verifyingUserIdRef.current = authUser.id;
 
-    const result = await fetchRepresentativeClassData(email, authUser.id);
-    if (!result.authorized || !result.representative || !result.classProfile) {
-      setAuthError(
-        result.error ||
-          `Unauthorized: ${email} is not an authorized class representative. Only appointed representatives can log in.`
-      );
-      setIsAuthenticated(false);
-      setIsLoading(false);
-      await signOutFromSupabase();
-      return;
-    }
+    try {
+      const email = authUser.email;
+      if (!email) {
+        setAuthError('User profile does not provide a valid email address.');
+        verifiedUserIdRef.current = null;
+        setIsAuthenticated(false);
+        setIsLoading(false);
+        await signOutFromSupabase();
+        return;
+      }
 
-    setActiveRep(result.representative);
-    if (result.coRepresentative) {
-      setCoRep(result.coRepresentative);
+      const result = await fetchRepresentativeClassData(email, authUser.id);
+      if (!result.authorized || !result.representative || !result.classProfile) {
+        setAuthError(
+          result.error ||
+            `Unauthorized: ${email} is not an authorized class representative. Only appointed representatives can log in.`
+        );
+        verifiedUserIdRef.current = null;
+        setIsAuthenticated(false);
+        setIsLoading(false);
+        await signOutFromSupabase();
+        return;
+      }
+
+      verifiedUserIdRef.current = authUser.id;
+      setActiveRep(result.representative);
+      if (result.coRepresentative) {
+        setCoRep(result.coRepresentative);
+      }
+      setClassProfile(result.classProfile);
+      setIsAuthenticated(true);
+      setAuthError(null);
+      setIsLoading(false);
+    } finally {
+      verifyingUserIdRef.current = null;
     }
-    setClassProfile(result.classProfile);
-    setIsAuthenticated(true);
-    setAuthError(null);
-    setIsLoading(false);
   }
 
   /**
@@ -258,6 +283,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isSupabaseConfigured && supabase) {
       await signOutFromSupabase();
     }
+    verifiedUserIdRef.current = null;
+    queryClient.clear();
     setSession(null);
     setUser(null);
     setIsAuthenticated(false);

@@ -143,6 +143,44 @@ export const studentService = {
   },
 
   /**
+   * Lightweight fetch returning only student IDs and register numbers for fast Attendance Grid rendering.
+   * Avoids joining attendance_entries or transferring unused profile fields.
+   */
+  async getStudentRegisterList(
+    classId: string
+  ): Promise<Array<{ id: string; registerNumber: string }>> {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('students')
+          .select('id, register_number')
+          .eq('class_id', classId)
+          .order('register_number', { ascending: true });
+
+        if (!error && data !== null) {
+          return data.map((d) => ({
+            id: d.id,
+            registerNumber: d.register_number,
+          }));
+        }
+      } catch (err) {
+        console.warn('Error fetching student register list, checking cache:', err);
+      }
+    }
+
+    const saved = localStorage.getItem(LOCAL_STORAGE_STUDENTS_KEY + classId);
+    if (saved) {
+      try {
+        const parsed: Student[] = JSON.parse(saved);
+        return parsed.map((s) => ({ id: s.id, registerNumber: s.registerNumber }));
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  },
+
+  /**
    * Fetch all students for a class from Supabase PostgreSQL (Permanent Source of Truth)
    */
   async getStudents(classId: string): Promise<Student[]> {
@@ -151,7 +189,7 @@ export const studentService = {
         const [{ data, error }, { data: sessionEntries, error: entriesError }] = await Promise.all([
           supabase
             .from('students')
-            .select('*')
+            .select('id, class_id, register_number, name, roll_number, email, phone, extra_data')
             .eq('class_id', classId)
             .order('register_number', { ascending: true }),
           supabase

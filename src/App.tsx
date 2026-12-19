@@ -1,18 +1,42 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
+import { queryClient } from './lib/queryClient';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppShell } from './components/layout/AppShell';
-import { AttendanceHistoryPage } from './pages/AttendanceHistoryPage';
 import { AttendancePage } from './pages/AttendancePage';
-import { AcademicCalendarPage } from './pages/AcademicCalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
-import { RemindersPage } from './pages/RemindersPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { StudentDetailsPage } from './pages/StudentDetailsPage';
-import { TimetableSetupPage } from './pages/TimetableSetupPage';
-import { Loader2 } from 'lucide-react';
+
+// Lazy-load secondary & heavy-dependency routes (PDF.js, Tesseract OCR, XLSX)
+// so initial navigation to Dashboard and Attendance stays instant.
+const TimetableSetupPage = lazy(() =>
+  import('./pages/TimetableSetupPage').then((m) => ({ default: m.TimetableSetupPage }))
+);
+const AcademicCalendarPage = lazy(() =>
+  import('./pages/AcademicCalendarPage').then((m) => ({ default: m.AcademicCalendarPage }))
+);
+const StudentDetailsPage = lazy(() =>
+  import('./pages/StudentDetailsPage').then((m) => ({ default: m.StudentDetailsPage }))
+);
+const AttendanceHistoryPage = lazy(() =>
+  import('./pages/AttendanceHistoryPage').then((m) => ({ default: m.AttendanceHistoryPage }))
+);
+const RemindersPage = lazy(() =>
+  import('./pages/RemindersPage').then((m) => ({ default: m.RemindersPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+const RouteContentFallback: React.FC = () => (
+  <div className="space-y-4 py-2">
+    <div className="h-24 animate-pulse rounded-2xl border border-slate-200/70 bg-white/80 dark:border-slate-800 dark:bg-[#111B27]" />
+    <div className="h-48 animate-pulse rounded-2xl border border-slate-200/70 bg-white/80 dark:border-slate-800 dark:bg-[#111B27]" />
+  </div>
+);
 
 const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -57,32 +81,76 @@ const PublicLoginRoute: React.FC = () => {
 
 export function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<PublicLoginRoute />} />
-            <Route
-              element={
-                <RepProtectedRoute>
-                  <AppShell />
-                </RepProtectedRoute>
-              }
-            >
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/attendance" element={<AttendancePage />} />
-              <Route path="/timetable" element={<TimetableSetupPage />} />
-              <Route path="/calendar" element={<AcademicCalendarPage />} />
-              <Route path="/students" element={<StudentDetailsPage />} />
-              <Route path="/history" element={<AttendanceHistoryPage />} />
-              <Route path="/reminders" element={<RemindersPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/login" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<PublicLoginRoute />} />
+              <Route
+                element={
+                  <RepProtectedRoute>
+                    <AppShell />
+                  </RepProtectedRoute>
+                }
+              >
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/attendance" element={<AttendancePage />} />
+                <Route
+                  path="/timetable"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <TimetableSetupPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/calendar"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <AcademicCalendarPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/students"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <StudentDetailsPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/history"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <AttendanceHistoryPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/reminders"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <RemindersPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <SettingsPage />
+                    </Suspense>
+                  }
+                />
+              </Route>
+              <Route path="*" element={<Navigate to="/login" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   );
 }
 
