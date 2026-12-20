@@ -192,51 +192,28 @@ export const AttendanceHistoryPage: React.FC = () => {
   }, [selectedSession, students]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
-      {/* 1. SEVEN-DAY DATA RETENTION BANNER (ASIA/KOLKATA SERVER CRON POLICY)      */}
+      {/* 1. COMPACT 7-DAY RETENTION HEADER BAR                                     */}
       {/* ========================================================================= */}
-      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-xs">
-              <History className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                  7-Day Attendance History
-                </h2>
-                <Badge variant="primary">Asia/Kolkata IST</Badge>
-                <Badge variant="success" dot>
-                  Auto-Cleanup Active
-                </Badge>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                Displaying retained records from{' '}
-                <strong className="text-slate-900 dark:text-white">
-                  {formatDateDisplayIST(cutoffDateIST)}
-                </strong>{' '}
-                to <strong className="text-slate-900 dark:text-white">Today</strong>.
-              </p>
-            </div>
-          </div>
+      <div className="flex items-center justify-between gap-3 px-0.5">
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          7-day retention window:{' '}
+          <strong className="font-semibold text-slate-900 dark:text-white">
+            {formatDateDisplayIST(cutoffDateIST)}
+          </strong>{' '}
+          to <strong className="font-semibold text-slate-900 dark:text-white">Today</strong>
+        </p>
 
-          <div className="flex shrink-0 items-center gap-2.5 self-start sm:self-center">
-            <span className="hidden text-[11px] text-slate-500 md:inline">
-              Daily cleanup at 00:05 IST
-            </span>
-            <button
-              type="button"
-              onClick={loadHistory}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
-              title="Refresh attendance records"
-            >
-              <RefreshCw className={`h-4 w-4 ${isLoading || isRefreshing ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-        </div>
-      </Card>
+        <button
+          type="button"
+          onClick={loadHistory}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
+          title="Refresh attendance records"
+        >
+          <RefreshCw className={`h-4 w-4 ${isLoading || isRefreshing ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
 
       {/* ========================================================================= */}
       {/* 2. WEEKLY SUMMARY CARDS (Total classes, attendance rate, absentees)       */}

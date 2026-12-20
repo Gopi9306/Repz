@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   DayOrder,
+  PeriodAllocation,
   PeriodSlot,
   Semester,
   Subject,
@@ -9,6 +10,52 @@ import { storageService } from './storageService';
 import type { TimetableImportPreview } from './timetableParserService';
 
 const STORAGE_PREFIX = 'repz_tt_';
+const ALLOC_NOTE_PREFIX = '__REPZ_ALLOC__:';
+
+function serializePeriodNotes(allocations?: PeriodAllocation[], plainNotes = ''): string {
+  if (allocations && allocations.length > 0) {
+    return `${ALLOC_NOTE_PREFIX}${JSON.stringify(allocations)}`;
+  }
+  return plainNotes;
+}
+
+function parsePeriodNotes(rawNotes?: string | null): {
+  allocations?: PeriodAllocation[];
+  plainNotes: string;
+} {
+  if (!rawNotes) return { plainNotes: '' };
+  if (rawNotes.startsWith(ALLOC_NOTE_PREFIX)) {
+    try {
+      const parsed = JSON.parse(rawNotes.slice(ALLOC_NOTE_PREFIX.length));
+      if (Array.isArray(parsed)) {
+        return { allocations: parsed as PeriodAllocation[], plainNotes: '' };
+      }
+    } catch {
+      // ignore malformed json
+    }
+  }
+  return { plainNotes: rawNotes };
+}
+
+function formatFacultyFromAllocations(allocations?: PeriodAllocation[]): string {
+  if (!allocations || allocations.length === 0) return '';
+  const labels = Array.from(
+    new Set(
+      allocations
+        .map((a) => {
+          const name = a.facultyFullName || a.facultyInitial || '';
+          const tags: string[] = [];
+          if (a.batch) tags.push(a.batch);
+          if (a.electiveGroup) tags.push(a.courseAbbreviation || a.courseCode);
+          if (!name && tags.length === 0) return '';
+          if (!name) return tags.join(' • ');
+          return tags.length > 0 ? `${name} (${tags.join(', ')})` : name;
+        })
+        .filter(Boolean)
+    )
+  );
+  return labels.join(', ');
+}
 
 // Standard period timings (supports up to 8 periods/day)
 export const DEFAULT_PERIOD_TIMES = [
@@ -340,9 +387,11 @@ export const timetableService = {
               period_number: t.periodNumber,
               start_time: matched?.startTime || t.startTime,
               end_time: matched?.endTime || t.endTime,
-              subject_id: matched ? (subjectIdByCode.get(matched.subjectCode.toUpperCase()) || null) : null,
+              subject_id: matched
+                ? (subjectIdByCode.get((matched.primaryCourseCode || matched.subjectCode).toUpperCase()) || null)
+                : null,
               room: matched?.room || 'LH-302',
-              notes: '',
+              notes: serializePeriodNotes(matched?.allocations),
             };
           })
         );
@@ -403,7 +452,9 @@ export const timetableService = {
           const matched = preview.slots.find(
             (s) => s.dayOrderCode === dOrder.code && s.periodNumber === t.periodNumber
           );
-          const sub = matched ? subByCode.get(matched.subjectCode.toUpperCase()) : undefined;
+          const sub = matched
+            ? subByCode.get((matched.primaryCourseCode || matched.subjectCode).toUpperCase())
+            : undefined;
           return {
             id: `slot-${dOrder.id}-${t.periodNumber}`,
             semesterId,
@@ -412,10 +463,13 @@ export const timetableService = {
             startTime: matched?.startTime || t.startTime,
             endTime: matched?.endTime || t.endTime,
             subjectId: sub?.id,
-            subjectCode: sub?.code,
-            subjectName: sub?.name,
-            sessionType: sub?.sessionType,
+            subjectCode: matched?.subjectCode || sub?.code,
+            subjectName: matched?.subjectName || sub?.name,
+            sessionType: matched?.sessionType || sub?.sessionType,
+            facultyName: matched?.facultyName || sub?.facultyName,
+            allocations: matched?.allocations,
             room: matched?.room || 'LH-302',
+            notes: serializePeriodNotes(matched?.allocations),
           };
         })
       );
@@ -712,26 +766,50 @@ export const timetableService = {
           .from('timetable_periods')
           .select(`
             *,
-            subject:subjects (code, name, session_type, color)
+            subject:subjects (code, name, session_type, color, faculty_name)
           `)
           .eq('semester_id', semesterId)
           .order('period_number', { ascending: true });
 
         if (!error && data !== null) {
-          const mapped = data.map((d) => ({
-            id: d.id,
-            semesterId: d.semester_id,
-            dayOrderId: d.day_order_id,
-            periodNumber: d.period_number,
-            startTime: d.start_time,
-            endTime: d.end_time,
-            subjectId: d.subject_id || undefined,
-            subjectCode: d.subject?.code || '',
-            subjectName: d.subject?.name || '',
-            sessionType: (d.subject?.session_type as PeriodSlot['sessionType']) || 'Lecture',
-            room: d.room || 'LH-302',
-            notes: d.notes || '',
-          }));
+          const mapped = data.map((d) => {
+            const { allocations, plainNotes } = parsePeriodNotes(d.notes);
+            const uniqueCourses = allocations
+              ? Array.from(new Map(allocations.map((a) => [a.courseCode, a])).values())
+              : [];
+            const electiveGroups = allocations
+              ? Array.from(new Set(allocations.map((a) => a.electiveGroup).filter(Boolean)))
+              : [];
+            const combinedCode =
+              uniqueCourses.length > 1
+                ? uniqueCourses.map((c) => c.courseAbbreviation || c.courseCode).join(' / ')
+                : d.subject?.code || uniqueCourses[0]?.courseCode || '';
+            const combinedName =
+              uniqueCourses.length > 1
+                ? electiveGroups.length > 0
+                  ? `${electiveGroups.join(' / ')}: ${uniqueCourses.map((c) => c.courseTitle).join(' | ')}`
+                  : uniqueCourses.map((c) => c.courseTitle).join(' / ')
+                : d.subject?.name || uniqueCourses[0]?.courseTitle || '';
+
+            const allocFaculty = formatFacultyFromAllocations(allocations);
+
+            return {
+              id: d.id,
+              semesterId: d.semester_id,
+              dayOrderId: d.day_order_id,
+              periodNumber: d.period_number,
+              startTime: d.start_time,
+              endTime: d.end_time,
+              subjectId: d.subject_id || undefined,
+              subjectCode: combinedCode,
+              subjectName: combinedName,
+              sessionType: (d.subject?.session_type as PeriodSlot['sessionType']) || 'Lecture',
+              facultyName: allocFaculty || d.subject?.faculty_name || '',
+              allocations,
+              room: d.room || 'LH-302',
+              notes: plainNotes,
+            };
+          });
           localStorage.setItem(`${STORAGE_PREFIX}period_slots_${semesterId}`, JSON.stringify(mapped));
           return mapped;
         }

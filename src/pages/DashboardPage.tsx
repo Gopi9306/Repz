@@ -15,21 +15,19 @@ import {
   History,
   MapPin,
   Plus,
-  ShieldCheck,
   Sparkles,
   Users,
-  Users2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { repzKeys } from '../lib/queryClient';
 import {
-  useAllSessionsQuery,
   useDailyDayOrderQuery,
   useDateStatusQuery,
   useDayOrdersQuery,
   usePeriodSlotsQuery,
   useRemindersQuery,
   useSemestersQuery,
+  useSessionSummariesQuery,
   useStudentsQuery,
 } from '../hooks/useRepzQueries';
 import {
@@ -41,7 +39,6 @@ import {
 import { timetableService } from '../services/timetableService';
 import { remindersService } from '../services/remindersService';
 import { formatDateDisplayIST, getTodayDateIST } from '../utils/retentionUtils';
-import { Avatar } from '../components/ui/Avatar';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -50,7 +47,7 @@ import { StatTile } from '../components/ui/StatTile';
 import { Toast } from '../components/ui/Toast';
 
 export const DashboardPage: React.FC = () => {
-  const { activeRep, coRep, classProfile } = useAuth();
+  const { activeRep, classProfile } = useAuth();
   const classId = classProfile.id;
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -58,18 +55,36 @@ export const DashboardPage: React.FC = () => {
   const todayDate = useMemo(() => getTodayDateIST(), []);
   const [manualDayOrder, setManualDayOrder] = useState<DayOrder | null>(null);
 
-  // Essential & secondary queries load independently from shared TanStack Query cache
-  const { data: sems = [] } = useSemestersQuery(classId);
+  // Essential queries (fast today-only & summary data)
+  const semestersQuery = useSemestersQuery(classId);
+  const sems = semestersQuery.data ?? [];
   const currentSem = useMemo(() => sems.find((s) => s.isActive) || sems[0], [sems]);
 
-  const { data: dayOrders = [] } = useDayOrdersQuery(currentSem?.id);
-  const { data: periodSlots = [] } = usePeriodSlotsQuery(currentSem?.id);
+  const dayOrdersQuery = useDayOrdersQuery(currentSem?.id);
+  const periodSlotsQuery = usePeriodSlotsQuery(currentSem?.id);
+  const dayOrders = dayOrdersQuery.data ?? [];
+  const periodSlots = periodSlotsQuery.data ?? [];
+
   const { data: todayCalendarStatus = null } = useDateStatusQuery(classId, todayDate);
   const { data: savedDailyDayOrder = null } = useDailyDayOrderQuery(classId, todayDate);
 
-  const { data: sessions = [] } = useAllSessionsQuery(classId);
-  const { data: liveReminders = [] } = useRemindersQuery(classId);
-  const { data: students = [] } = useStudentsQuery(classId);
+  const sessionsQuery = useSessionSummariesQuery(classId);
+  const sessions = sessionsQuery.data ?? [];
+
+  // Secondary background queries (do not block initial Dashboard shell)
+  const remindersQuery = useRemindersQuery(classId);
+  const liveReminders = remindersQuery.data ?? [];
+
+  const studentsQuery = useStudentsQuery(classId);
+  const students = studentsQuery.data ?? [];
+
+  const totalStudentsCount = students.length > 0 ? students.length : classProfile.totalStudents;
+  const isTimetableLoading =
+    (semestersQuery.isLoading || dayOrdersQuery.isLoading || periodSlotsQuery.isLoading) &&
+    periodSlots.length === 0;
+  const isSessionsLoading = sessionsQuery.isLoading && sessions.length === 0;
+  const isRemindersLoading = remindersQuery.isLoading && liveReminders.length === 0;
+  const hasEssentialError = semestersQuery.isError || sessionsQuery.isError;
 
   // Resolve today's day order purely in memory without trigger-loop DB writes
   const selectedDayOrder = useMemo<DayOrder | null>(() => {
@@ -153,11 +168,6 @@ export const DashboardPage: React.FC = () => {
     return Math.round(total / students.length);
   }, [students]);
 
-  // Watchlist: Students below 75%
-  const lowAttendanceStudents = useMemo(() => {
-    return students.filter((s) => (s.attendancePercentage ?? 100) < 75);
-  }, [students]);
-
   // Upcoming Reminders
   const pendingReminders = useMemo(() => {
     return liveReminders
@@ -201,73 +211,25 @@ export const DashboardPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
-      {/* 1. TOP CLASS HERO CARD (WhatsApp-inspired Azure header + 2-Rep Sync)       */}
+      {/* 1. COMPACT WELCOME HEADER (No duplicate action card)                      */}
       {/* ========================================================================= */}
-      <Card className="overflow-hidden border-[#0878D1]/20 bg-gradient-to-br from-white via-white to-[#EAF4FC] dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/15">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="primary">{classProfile.classCode}</Badge>
-              {coRep.id && !coRep.id.startsWith('unassigned') ? (
-                <Badge variant="success" dot>
-                  2 Reps Connected
-                </Badge>
-              ) : (
-                <Badge variant="neutral" dot>
-                  Primary Rep Active
-                </Badge>
-              )}
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <Calendar className="h-3.5 w-3.5 text-[#0878D1]" />
-                {formatDateDisplayIST(todayDate)}
-              </span>
-              <span className="hidden items-center gap-1 rounded-full bg-[#EAF4FC] px-2.5 py-0.5 text-[11px] font-semibold text-[#005A9E] sm:inline-flex dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
-                <ShieldCheck className="h-3 w-3 text-[#0878D1]" />
-                7-Day Clean Retention Active
-              </span>
-            </div>
-
-            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
-              Welcome back, {activeRep.fullName.split(' ')[0]}
-            </h2>
-            <p className="text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-slate-300">
-              {classProfile.department} • {classProfile.semester} ({classProfile.section}) •{' '}
-              {coRep.id === 'unassigned-corep' || coRep.fullName.includes('Unassigned') ? (
-                <span className="italic text-slate-500">Co-Rep: Awaiting Appointment</span>
-              ) : (
-                <>
-                  Shared with Co-Rep{' '}
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">{coRep.fullName}</span>
-                </>
-              )}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-            <Button
-              onClick={() =>
-                navigate(
-                  `/attendance?date=${todayDate}&dayOrder=${selectedDayOrder?.code || 'A'}&period=${
-                    todaySessions.length + 1 <= todayTotalPeriods ? todaySessions.length + 1 : 1
-                  }`
-                )
-              }
-              leftIcon={<CheckSquare className="h-4 w-4" />}
-            >
-              Mark Attendance
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setAddReminderModalOpen(true)}
-              leftIcon={<Plus className="h-4 w-4" />}
-            >
-              Add Reminder
-            </Button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-bold tracking-tight text-slate-900 sm:text-xl dark:text-white">
+            Welcome back, {activeRep.fullName.split(' ')[0]}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {classProfile.classCode} • {classProfile.semester} ({classProfile.section})
+          </p>
         </div>
-      </Card>
+
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3 py-1 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300">
+          <Calendar className="h-3.5 w-3.5 text-[#0878D1]" />
+          {formatDateDisplayIST(todayDate)}
+        </span>
+      </div>
 
       {/* ========================================================================= */}
       {/* 2. COMPACT QUICK ACTIONS BAR (WhatsApp Rounded Action Pills)               */}
@@ -308,7 +270,7 @@ export const DashboardPage: React.FC = () => {
               View Students
             </p>
             <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {students.length} on roster
+              {totalStudentsCount} on roster
             </p>
           </div>
         </button>
@@ -353,11 +315,31 @@ export const DashboardPage: React.FC = () => {
       {/* ========================================================================= */}
       {/* 3. CORE SUMMARY METRICS (Compact Tiles with Present/Absent counts)        */}
       {/* ========================================================================= */}
+      {hasEssentialError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-2.5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+            Some dashboard data could not be loaded right now.
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              semestersQuery.refetch();
+              sessionsQuery.refetch();
+            }}
+            className="h-7 text-[11px]"
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {/* Total Students */}
         <StatTile
           label="Total Students"
-          value={students.length}
+          value={totalStudentsCount}
           helper={`${classProfile.classCode} active roster`}
           icon={<Users className="h-5 w-5" />}
           tone="primary"
@@ -380,12 +362,10 @@ export const DashboardPage: React.FC = () => {
         <StatTile
           label="Today's Attendance"
           value={
-            <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
-              <span className="text-emerald-600 dark:text-emerald-400">{todayPresentSum}</span>
-              <span className="text-xs font-medium text-slate-400">present</span>
-              <span className="text-slate-300 dark:text-slate-600">•</span>
-              <span className="text-red-600 dark:text-red-400">{todayAbsentSum}</span>
-              <span className="text-xs font-medium text-slate-400">absent</span>
+            <span className="inline-flex items-baseline gap-1.5">
+              <span className="text-[#0878D1] dark:text-[#66B8FA]">{todayPresentSum}P</span>
+              <span className="text-slate-300 dark:text-slate-600">/</span>
+              <span className="text-red-600 dark:text-red-400">{todayAbsentSum}A</span>
             </span>
           }
           helper={todayMarkedCount > 0 ? `Across ${todayMarkedCount} marked period(s)` : 'No periods recorded yet'}
@@ -515,7 +495,16 @@ export const DashboardPage: React.FC = () => {
 
             {/* List of Periods for Selected Day Order */}
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {todayPeriodSlots.length === 0 ? (
+              {isTimetableLoading ? (
+                <div className="space-y-3 p-4 sm:px-5">
+                  {Array.from({ length: 3 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="h-14 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
+                    />
+                  ))}
+                </div>
+              ) : todayPeriodSlots.length === 0 ? (
                 <div className="px-5 py-10 text-center">
                   <CalendarClock className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
                   <p className="mt-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
@@ -571,6 +560,14 @@ export const DashboardPage: React.FC = () => {
                               <MapPin className="h-3 w-3" />
                               {period.room}
                             </span>
+                            {period.facultyName && (
+                              <>
+                                <span>•</span>
+                                <span className="font-medium text-slate-600 dark:text-slate-300">
+                                  {period.facultyName}
+                                </span>
+                              </>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -668,7 +665,16 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {recentSessions.length === 0 ? (
+              {isSessionsLoading ? (
+                <div className="space-y-3 p-4 sm:px-5">
+                  {Array.from({ length: 2 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="h-12 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
+                    />
+                  ))}
+                </div>
+              ) : recentSessions.length === 0 ? (
                 <div className="px-5 py-10 text-center">
                   <History className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
                   <p className="mt-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
@@ -744,60 +750,8 @@ export const DashboardPage: React.FC = () => {
           </Card>
         </div>
 
-        {/* RIGHT COLUMN: Shared Representatives + Upcoming Reminders + Watchlist */}
+        {/* RIGHT COLUMN: Upcoming Reminders */}
         <div className="space-y-5 lg:col-span-5">
-          {/* Shared Class Representatives Card */}
-          <Card padding="none" className="overflow-hidden">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
-              <div className="flex min-w-0 items-center gap-2">
-                <Users2 className="h-4 w-4 shrink-0 text-[#0878D1]" />
-                <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Shared Class Representatives
-                </h3>
-              </div>
-              <Badge variant="success" dot>
-                Synchronized
-              </Badge>
-            </div>
-
-            <div className="space-y-2.5 p-4 sm:px-5">
-              {classProfile.representatives.map((rep) => {
-                const isYou = rep.id === activeRep.id;
-                const isUnassigned = rep.id === 'unassigned-corep' || rep.fullName.includes('Unassigned');
-                return (
-                  <div
-                    key={rep.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#0E1621]"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <Avatar
-                        name={isUnassigned ? 'CR' : rep.fullName}
-                        size="sm"
-                        variant={isYou ? 'primary' : 'tint'}
-                        online={!isUnassigned && rep.isOnline}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {rep.fullName}{' '}
-                          {isYou && (
-                            <span className="text-[#0878D1] dark:text-[#66B8FA]">(You)</span>
-                          )}
-                        </p>
-                        <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                          {rep.slot} • {rep.lastActive}
-                        </p>
-                      </div>
-                    </div>
-                    <Badge variant={isYou ? 'primary' : 'neutral'}>{isUnassigned ? 'Pending' : rep.rollNumber}</Badge>
-                  </div>
-                );
-              })}
-              <p className="pt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                Both representatives share real-time access to student records, timetable configuration, attendance, and reminders.
-              </p>
-            </div>
-          </Card>
-
           {/* Upcoming Class Reminders Preview */}
           <Card padding="none" className="overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
@@ -826,7 +780,16 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {pendingReminders.length === 0 ? (
+              {isRemindersLoading ? (
+                <div className="space-y-2.5 p-4 sm:px-5">
+                  {Array.from({ length: 2 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="h-12 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
+                    />
+                  ))}
+                </div>
+              ) : pendingReminders.length === 0 ? (
                 <div className="px-4 py-8 text-center text-xs text-slate-500 sm:px-5">
                   No pending reminders scheduled.
                 </div>
@@ -857,59 +820,6 @@ export const DashboardPage: React.FC = () => {
                       {item.category}
                     </Badge>
                   </Link>
-                ))
-              )}
-            </div>
-          </Card>
-
-          {/* Below 75% Watchlist */}
-          <Card padding="none" className="overflow-hidden">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
-              <div className="min-w-0">
-                <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Below 75% Watchlist
-                </h3>
-                <p className="truncate text-[11px] text-slate-500">Requires representative intervention</p>
-              </div>
-              <Link
-                to="/students"
-                className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#0878D1] hover:text-[#005A9E] dark:text-[#66B8FA]"
-              >
-                All students ({students.length}) →
-              </Link>
-            </div>
-
-            <div className="space-y-2 p-4 sm:px-5">
-              {students.length === 0 ? (
-                <div className="py-4 text-center">
-                  <p className="text-xs text-slate-500">No students on roster yet.</p>
-                  <Link
-                    to="/students"
-                    className="mt-1.5 inline-block text-xs font-semibold text-[#0878D1] hover:underline dark:text-[#66B8FA]"
-                  >
-                    + Add Students to Class
-                  </Link>
-                </div>
-              ) : lowAttendanceStudents.length === 0 ? (
-                <p className="py-3 text-center text-xs font-medium text-emerald-600">
-                  Great job! All students are currently above 75%.
-                </p>
-              ) : (
-                lowAttendanceStudents.map((stu) => (
-                  <div
-                    key={stu.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-red-50/70 px-3 py-2.5 dark:bg-red-950/30"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {stu.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {stu.rollNumber} • {stu.classesAttended ?? 0}/{stu.totalClasses ?? 0} classes
-                      </p>
-                    </div>
-                    <Badge variant="absent">{stu.attendancePercentage}%</Badge>
-                  </div>
                 ))
               )}
             </div>

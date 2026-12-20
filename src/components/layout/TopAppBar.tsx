@@ -1,8 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, CheckCircle2, GraduationCap, Moon, Settings, Sun } from 'lucide-react';
+import { Bell, CheckCircle2, GraduationCap, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useRemindersQuery } from '../../hooks/useRepzQueries';
 import { Avatar } from '../ui/Avatar';
 
 interface TopAppBarProps {
@@ -13,6 +14,8 @@ interface TopAppBarProps {
 export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
   const { activeRep, coRep, classProfile } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+  const { data: reminders = [] } = useRemindersQuery(classProfile.id);
+  const pendingRemindersCount = reminders.filter((r) => !r.completed).length;
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#111B27]/95">
@@ -67,10 +70,16 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
             to="/reminders"
             className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#172434]"
             aria-label="Reminders"
-            title="Reminders"
+            title={
+              pendingRemindersCount > 0
+                ? `${pendingRemindersCount} pending reminder(s)`
+                : 'Reminders'
+            }
           >
             <Bell className="h-4.5 w-4.5" />
-            <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#0878D1] ring-2 ring-white dark:ring-[#111B27]" />
+            {pendingRemindersCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#0878D1] ring-2 ring-white dark:ring-[#111B27]" />
+            )}
           </Link>
 
           <button
@@ -82,14 +91,6 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
           >
             {isDark ? <Sun className="h-4.5 w-4.5" /> : <Moon className="h-4.5 w-4.5" />}
           </button>
-
-          <Link
-            to="/settings"
-            className="hidden h-9 w-9 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 sm:flex lg:hidden dark:text-slate-300 dark:hover:bg-[#172434]"
-            aria-label="Settings"
-          >
-            <Settings className="h-4.5 w-4.5" />
-          </Link>
 
           <Link
             to="/settings"

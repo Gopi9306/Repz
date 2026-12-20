@@ -537,6 +537,14 @@ export const AttendancePage: React.FC = () => {
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="h-3 w-3" /> {activePeriod.room || 'LH-302'}
                 </span>
+                {activePeriod.facultyName && (
+                  <>
+                    <span>•</span>
+                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                      {activePeriod.facultyName}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
           </div>

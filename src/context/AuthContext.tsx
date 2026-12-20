@@ -43,7 +43,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const verifiedUserIdRef = useRef<string | null>(null);
-  const verifyingUserIdRef = useRef<string | null>(null);
+  const verifyingPromiseRef = useRef<{ userId: string; promise: Promise<boolean> } | null>(null);
 
   // Initialize session & auth listener
   useEffect(() => {
@@ -85,13 +85,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUser(currentSession?.user ?? null);
 
             if (event === 'SIGNED_IN' && currentSession?.user) {
-              // Avoid full-screen loading unmounts if this user is already verified
-              if (verifiedUserIdRef.current === currentSession.user.id) {
+              // Avoid duplicate checks or full-screen unmounts when already verified/verifying
+              if (
+                verifiedUserIdRef.current === currentSession.user.id ||
+                verifyingPromiseRef.current?.userId === currentSession.user.id
+              ) {
                 return;
               }
               await verifyRepresentative(currentSession.user);
             } else if (event === 'SIGNED_OUT') {
               verifiedUserIdRef.current = null;
+              verifyingPromiseRef.current = null;
               queryClient.clear();
               setIsAuthenticated(false);
               setIsLoading(false);
@@ -129,48 +133,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Validates Supabase Auth User against the representative database.
-   * Only authorized representative accounts are granted access.
+   * Deduplicates concurrent calls for the same authUser.id.
    */
-  async function verifyRepresentative(authUser: User) {
-    if (verifyingUserIdRef.current === authUser.id) return;
-    verifyingUserIdRef.current = authUser.id;
-
-    try {
-      const email = authUser.email;
-      if (!email) {
-        setAuthError('User profile does not provide a valid email address.');
-        verifiedUserIdRef.current = null;
-        setIsAuthenticated(false);
-        setIsLoading(false);
-        await signOutFromSupabase();
-        return;
-      }
-
-      const result = await fetchRepresentativeClassData(email, authUser.id);
-      if (!result.authorized || !result.representative || !result.classProfile) {
-        setAuthError(
-          result.error ||
-            `Unauthorized: ${email} is not an authorized class representative. Only appointed representatives can log in.`
-        );
-        verifiedUserIdRef.current = null;
-        setIsAuthenticated(false);
-        setIsLoading(false);
-        await signOutFromSupabase();
-        return;
-      }
-
-      verifiedUserIdRef.current = authUser.id;
-      setActiveRep(result.representative);
-      if (result.coRepresentative) {
-        setCoRep(result.coRepresentative);
-      }
-      setClassProfile(result.classProfile);
-      setIsAuthenticated(true);
-      setAuthError(null);
-      setIsLoading(false);
-    } finally {
-      verifyingUserIdRef.current = null;
+  async function verifyRepresentative(authUser: User): Promise<boolean> {
+    if (verifyingPromiseRef.current?.userId === authUser.id) {
+      return verifyingPromiseRef.current.promise;
     }
+
+    const promise = (async () => {
+      try {
+        const email = authUser.email;
+        if (!email) {
+          setAuthError('User profile does not provide a valid email address.');
+          verifiedUserIdRef.current = null;
+          setIsAuthenticated(false);
+          setIsLoading(false);
+          await signOutFromSupabase();
+          return false;
+        }
+
+        const result = await fetchRepresentativeClassData(email, authUser.id);
+        if (!result.authorized || !result.representative || !result.classProfile) {
+          setAuthError(
+            result.error ||
+              `Unauthorized: ${email} is not an authorized class representative. Only appointed representatives can log in.`
+          );
+          verifiedUserIdRef.current = null;
+          setIsAuthenticated(false);
+          setIsLoading(false);
+          await signOutFromSupabase();
+          return false;
+        }
+
+        verifiedUserIdRef.current = authUser.id;
+        setActiveRep(result.representative);
+        if (result.coRepresentative) {
+          setCoRep(result.coRepresentative);
+        }
+        setClassProfile(result.classProfile);
+        setIsAuthenticated(true);
+        setAuthError(null);
+        setIsLoading(false);
+        return true;
+      } finally {
+        verifyingPromiseRef.current = null;
+      }
+    })();
+
+    verifyingPromiseRef.current = { userId: authUser.id, promise };
+    return promise;
   }
 
   /**
@@ -209,7 +220,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const loginWithUsername = async (username: string, password: string, rememberMe = false) => {
     setAuthError(null);
-    setIsLoading(true);
 
     // Save or clear remembered username (passwords are NEVER stored in localStorage)
     if (rememberMe) {
@@ -220,8 +230,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (isSupabaseConfigured && supabase) {
       try {
-        await signInWithUsername(username, password);
-        // On success, Supabase onAuthStateChange will fire and call verifyRepresentative
+        const authData = await signInWithUsername(username, password);
+        if (authData.session) {
+          setSession(authData.session);
+        }
+        if (authData.user) {
+          setUser(authData.user);
+          // Immediately verify using the single nested query before returning to LoginPage
+          const authorized = await verifyRepresentative(authData.user);
+          if (!authorized) {
+            throw new Error(
+              'Access restricted: This account is not an authorized class representative for this college portal.'
+            );
+          }
+        }
       } catch (err: unknown) {
         setIsLoading(false);
         const msg = err instanceof Error ? err.message : 'Invalid representative username or password.';

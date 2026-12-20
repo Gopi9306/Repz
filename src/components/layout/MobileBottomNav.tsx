@@ -11,7 +11,9 @@ export const MobileBottomNav: React.FC = () => {
   const navigate = useNavigate();
   const { activeRep, coRep, classProfile } = useAuth();
 
-  const primaryItems = NAV_ITEMS.filter((item) => PRIMARY_MOBILE_PATHS.includes(item.path));
+  const primaryItems = PRIMARY_MOBILE_PATHS.map((path) =>
+    NAV_ITEMS.find((item) => item.path === path)
+  ).filter((item): item is (typeof NAV_ITEMS)[number] => Boolean(item));
   const secondaryItems = NAV_ITEMS.filter((item) => !PRIMARY_MOBILE_PATHS.includes(item.path));
   const isMoreActive = secondaryItems.some((item) => location.pathname === item.path);
   const hasCoRep = Boolean(coRep.id && !coRep.id.startsWith('unassigned'));

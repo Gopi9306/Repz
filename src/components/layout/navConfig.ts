@@ -87,4 +87,4 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
-export const PRIMARY_MOBILE_PATHS = ['/dashboard', '/attendance', '/students', '/history'];
+export const PRIMARY_MOBILE_PATHS = ['/dashboard', '/attendance', '/reminders', '/history'];

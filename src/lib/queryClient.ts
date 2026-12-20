@@ -31,6 +31,7 @@ export const repzKeys = {
   dailyDayOrder: (classId: string, date: string) => ['repz', classId, 'daily-day-order', date] as const,
   dateStatus: (classId: string, date: string) => ['repz', classId, 'date-status', date] as const,
   dateSessions: (classId: string, date: string) => ['repz', classId, 'sessions', 'date', date] as const,
+  sessionSummaries: (classId: string) => ['repz', classId, 'sessions', 'summaries'] as const,
   allSessions: (classId: string) => ['repz', classId, 'sessions', 'all'] as const,
   reminders: (classId: string) => ['repz', classId, 'reminders'] as const,
   calendars: (classId: string) => ['repz', classId, 'calendars'] as const,

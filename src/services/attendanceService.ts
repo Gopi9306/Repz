@@ -12,6 +12,72 @@ const ATTENDANCE_SESSIONS_STORAGE_KEY = 'repz_attendance_sessions_';
 
 export const attendanceService = {
   /**
+   * Lightweight fetch of attendance session summaries within the 7-day retention window
+   * WITHOUT joining student-level attendance_entries rows. Ideal for fast Dashboard load.
+   */
+  async getSessionSummaries(classId: string): Promise<AttendanceSessionRecord[]> {
+    const cutoffDate = getRetentionCutoffDateIST(7);
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data: sessions, error } = await supabase
+          .from('attendance_sessions')
+          .select(`
+            id, class_id, semester_id, date, day_order_id, day_order_code,
+            period_number, time_range, subject_id, subject_code, subject_name, room,
+            total_students, present_count, absent_count,
+            marked_by_rep_id, marked_by_rep_name, marked_at, updated_at
+          `)
+          .eq('class_id', classId)
+          .gte('date', cutoffDate)
+          .order('date', { ascending: false })
+          .order('period_number', { ascending: false });
+
+        if (!error && sessions !== null) {
+          return sessions.map((s) => ({
+            id: s.id,
+            classId: s.class_id,
+            semesterId: s.semester_id,
+            date: s.date,
+            dayOrderId: s.day_order_id,
+            dayOrderCode: s.day_order_code,
+            periodNumber: s.period_number,
+            timeRange: s.time_range,
+            subjectId: s.subject_id,
+            subjectCode: s.subject_code,
+            subjectName: s.subject_name,
+            room: s.room,
+            totalStudents: s.total_students,
+            presentCount: s.present_count,
+            absentCount: s.absent_count,
+            markedByRepId: s.marked_by_rep_id,
+            markedByRepName: s.marked_by_rep_name,
+            markedAt: s.marked_at,
+            updatedAt: s.updated_at,
+            absentStudentIds: [],
+            presentStudentIds: [],
+            studentStatuses: {},
+            synced: true,
+          }));
+        }
+      } catch (err) {
+        console.warn('Supabase getSessionSummaries error, falling back to cache:', err);
+      }
+    }
+
+    const cached = localStorage.getItem(`${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`);
+    if (cached) {
+      try {
+        const parsed: AttendanceSessionRecord[] = JSON.parse(cached);
+        return parsed.filter((item) => isWithinRetentionWindow(item.date, 7));
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  },
+
+  /**
    * Fetches attendance records for a class that remain strictly within the 7-day retention window
    * (calculated in Asia/Kolkata timezone) directly from Supabase PostgreSQL.
    */

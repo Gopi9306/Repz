@@ -725,7 +725,122 @@ export const calendarService = {
    * Never calculates day orders using a generic weekly rotation.
    */
   async resolveDateStatus(classId: string, dateStr: string): Promise<ResolvedCalendarDateStatus> {
-    // 1. Check Date-Specific Overrides (Highest Priority)
+    if (isSupabaseConfigured && supabase) {
+      try {
+        // Execute 1 parallel roundtrip querying ONLY dateStr (instead of 4 queries + 365 rows)
+        const [overrideRes, entryRes] = await Promise.all([
+          supabase
+            .from('calendar_overrides')
+            .select(
+              'id, class_id, date, override_type, day_order, is_holiday, reason, approved_by_rep_id, approved_by_rep_name, created_at, updated_at'
+            )
+            .eq('class_id', classId)
+            .eq('date', dateStr)
+            .maybeSingle(),
+          supabase
+            .from('calendar_date_entries')
+            .select(`
+              id, calendar_id, date, weekday, day_order, is_holiday, is_special_working_day,
+              holiday_name, remarks, is_uncertain, uncertain_reason,
+              calendar:academic_calendars!inner (
+                id, class_id, status,
+                academic_year:academic_years (code)
+              )
+            `)
+            .eq('date', dateStr)
+            .eq('calendar.class_id', classId)
+            .eq('calendar.status', 'active')
+            .limit(1)
+            .maybeSingle(),
+        ]);
+
+        if (!overrideRes.error && overrideRes.data) {
+          const d = overrideRes.data;
+          const override: CalendarOverride = {
+            id: d.id,
+            classId: d.class_id,
+            date: d.date,
+            overrideType: d.override_type as CalendarOverride['overrideType'],
+            dayOrder: d.day_order || '',
+            isHoliday: d.is_holiday,
+            reason: d.reason,
+            approvedByRepId: d.approved_by_rep_id,
+            approvedByRepName: d.approved_by_rep_name,
+            createdAt: d.created_at,
+            updatedAt: d.updated_at,
+          };
+          const isHol = override.isHoliday;
+          return {
+            date: dateStr,
+            source: 'override',
+            isHoliday: isHol,
+            holidayName: isHol ? override.reason : undefined,
+            isSpecialWorkingDay: !isHol && override.overrideType === 'rescheduled_working_day',
+            dayOrder: override.dayOrder || '',
+            remarks: `Override: ${override.reason}`,
+            override,
+            canMarkAttendance: !isHol && Boolean(override.dayOrder),
+            statusMessage: isHol
+              ? `HOLIDAY (Override): ${override.reason}`
+              : `Day Order ${override.dayOrder} (Override: ${override.reason})`,
+          };
+        }
+
+        if (!entryRes.error && entryRes.data) {
+          const e = entryRes.data;
+          const cal = e.calendar as unknown as {
+            academic_year?: { code?: string } | Array<{ code?: string }>;
+          };
+          const ayObj = Array.isArray(cal?.academic_year) ? cal.academic_year[0] : cal?.academic_year;
+          const calendarEntry: CalendarDateEntry = {
+            id: e.id,
+            calendarId: e.calendar_id,
+            date: e.date,
+            weekday: e.weekday,
+            dayOrder: e.day_order || '',
+            isHoliday: e.is_holiday,
+            isSpecialWorkingDay: e.is_special_working_day,
+            holidayName: e.holiday_name || '',
+            remarks: e.remarks || '',
+            isUncertain: e.is_uncertain,
+            uncertainReason: e.uncertain_reason || '',
+          };
+          const isHol = calendarEntry.isHoliday;
+          return {
+            date: dateStr,
+            academicYearCode: ayObj?.code,
+            source: 'calendar',
+            isHoliday: isHol,
+            holidayName: calendarEntry.holidayName,
+            isSpecialWorkingDay: calendarEntry.isSpecialWorkingDay,
+            dayOrder: calendarEntry.dayOrder,
+            remarks: calendarEntry.remarks,
+            calendarEntry,
+            canMarkAttendance: !isHol && Boolean(calendarEntry.dayOrder),
+            statusMessage: isHol
+              ? `HOLIDAY: ${calendarEntry.holidayName || 'College Holiday'}`
+              : `Day Order ${calendarEntry.dayOrder}${calendarEntry.remarks ? ` • ${calendarEntry.remarks}` : ''}`,
+          };
+        }
+
+        if (!overrideRes.error && !entryRes.error) {
+          return {
+            date: dateStr,
+            source: 'not_found',
+            isHoliday: false,
+            isSpecialWorkingDay: false,
+            dayOrder: '',
+            canMarkAttendance: false,
+            statusMessage:
+              'Calendar Entry Not Found. Please select an approved calendar or create a date override.',
+          };
+        }
+      } catch (err) {
+        console.warn('Fast resolveDateStatus failed, falling back to cached path:', err);
+      }
+    }
+
+    // Offline / localStorage fallback
     const overrides = await this.getOverrides(classId);
     const override = overrides.find((o) => o.date === dateStr);
 
@@ -747,7 +862,6 @@ export const calendarService = {
       };
     }
 
-    // 2. Identify Academic Year for date
     const academicYears = await this.getAcademicYears();
     const dt = new Date(dateStr + 'T00:00:00Z');
 
@@ -764,7 +878,6 @@ export const calendarService = {
       matchedAY = academicYears.find((ay) => ay.code === code) || academicYears[0];
     }
 
-    // 3. Fetch Active Calendar for matched academic year
     const activeCalendar = await this.getActiveCalendar(classId, matchedAY?.code);
 
     if (activeCalendar) {
@@ -791,7 +904,6 @@ export const calendarService = {
       }
     }
 
-    // 4. No Calendar Entry Found
     return {
       date: dateStr,
       academicYearCode: matchedAY?.code,

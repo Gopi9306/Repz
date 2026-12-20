@@ -17,6 +17,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
     "@tanstack/react-query": "^5.108.9",
+    "exceljs": "^4.4.0",
     "lucide-react": "^0.475.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",

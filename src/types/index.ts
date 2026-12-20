@@ -102,6 +102,18 @@ export interface Subject {
   facultyName?: string;
 }
 
+export interface PeriodAllocation {
+  courseCode: string;
+  courseAbbreviation?: string;
+  courseTitle: string;
+  sessionType: 'Theory' | 'Practical' | 'Elective' | 'Lecture' | 'Lab' | 'Tutorial';
+  facultyInitial?: string;
+  facultyFullName?: string;
+  batch?: string;
+  electiveGroup?: string;
+  room?: string;
+}
+
 export interface PeriodSlot {
   id: string;
   semesterId: string;
@@ -113,6 +125,8 @@ export interface PeriodSlot {
   subjectCode?: string;
   subjectName?: string;
   sessionType?: 'Lecture' | 'Lab' | 'Tutorial';
+  facultyName?: string;
+  allocations?: PeriodAllocation[];
   room: string;
   notes?: string;
 }

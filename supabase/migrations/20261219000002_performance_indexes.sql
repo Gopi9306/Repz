@@ -12,3 +12,6 @@ create index if not exists idx_reminders_class_completed_due
 
 create index if not exists idx_att_entries_session_student_status
     on public.attendance_entries(session_id, student_id, status);
+
+create index if not exists idx_cal_entries_only_date
+    on public.calendar_date_entries(date);

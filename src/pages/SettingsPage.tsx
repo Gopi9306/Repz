@@ -27,7 +27,6 @@ export const SettingsPage: React.FC = () => {
 
   const [coRepAlerts, setCoRepAlerts] = useState(true);
   const [periodReminders, setPeriodReminders] = useState(true);
-  const [highlightLowAttendance, setHighlightLowAttendance] = useState(true);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const handleCopyCode = async () => {
@@ -232,22 +231,6 @@ export const SettingsPage: React.FC = () => {
                   ariaLabel="Period Start Reminders"
                 />
               </div>
-
-              <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    Highlight Students Below 75%
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Show red threshold indicator in attendance &amp; student lists
-                  </p>
-                </div>
-                <ToggleSwitch
-                  checked={highlightLowAttendance}
-                  onChange={setHighlightLowAttendance}
-                  ariaLabel="Highlight Students Below 75%"
-                />
-              </div>
             </div>
           </Card>
 
@@ -264,7 +247,7 @@ export const SettingsPage: React.FC = () => {
                       Supabase Auth &amp; RLS Status
                     </p>
                     <Badge variant={isSupabaseConfigured ? 'success' : 'primary'}>
-                      {isSupabaseConfigured ? 'Live Supabase Auth' : 'Ready for Keys'}
+                      {isSupabaseConfigured ? 'Connected' : 'Local Mode'}
                     </Badge>
                   </div>
                   <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">

@@ -256,51 +256,38 @@ export const RemindersPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Top Header & Actions */}
-      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-xs">
-              <Bell className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                  Class Reminders &amp; Calendar
-                </h2>
-                <Badge variant="primary">{classProfile.classCode}</Badge>
-                <Badge variant="success" dot>
-                  Shared Sync
-                </Badge>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                Track deadlines, exams &amp; submissions • One-click sync with Google Calendar
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
-            <button
-              type="button"
-              onClick={loadReminders}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
-              title="Refresh reminders"
-            >
-              <RefreshCw className={`h-4 w-4 ${isLoading || isRemindersFetching ? 'animate-spin' : ''}`} />
-            </button>
-
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={openCreateModal}
-              leftIcon={<Plus className="h-4 w-4" />}
-            >
-              New Reminder
-            </Button>
-          </div>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Compact Toolbar */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Badge variant="primary">
+            {reminders.filter((r) => !r.completed).length} Pending
+          </Badge>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            {classProfile.classCode}
+          </span>
         </div>
-      </Card>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={loadReminders}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:text-[#0878D1] dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 cursor-pointer"
+            title="Refresh reminders"
+          >
+            <RefreshCw className={`h-4 w-4 ${isLoading || isRemindersFetching ? 'animate-spin' : ''}`} />
+          </button>
+
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={openCreateModal}
+            leftIcon={<Plus className="h-4 w-4" />}
+          >
+            New Reminder
+          </Button>
+        </div>
+      </div>
 
       {/* Tabs & Search Filter Bar */}
       <div className="space-y-3">

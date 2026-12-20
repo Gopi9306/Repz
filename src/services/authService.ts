@@ -206,10 +206,24 @@ export async function fetchRepresentativeClassData(
   }
 
   try {
-    // 1. Fetch representative record matching email or auth_user_id
+    // Single-roundtrip nested query: Representative -> Class Assignment -> Class -> Class Reps
     const { data: repData, error: repError } = await supabase
       .from('representatives')
-      .select('*')
+      .select(`
+        id, username, full_name, roll_number, email, phone, avatar_url, auth_user_id,
+        assignments:class_representatives (
+          slot,
+          class:classes (
+            id, class_code, department, semester, section, academic_year, total_students, class_join_code,
+            class_reps:class_representatives (
+              slot,
+              representative:representatives (
+                id, username, full_name, roll_number, email, phone, avatar_url, auth_user_id
+              )
+            )
+          )
+        )
+      `)
       .or(`email.ilike.${userEmail}${authUserId ? `,auth_user_id.eq.${authUserId}` : ''}`)
       .maybeSingle();
 
@@ -225,22 +239,44 @@ export async function fetchRepresentativeClassData(
       };
     }
 
-    // 2. Link auth_user_id if not already linked
+    // Link auth_user_id asynchronously in background so login navigation is never delayed
     if (authUserId && repData.auth_user_id !== authUserId) {
-      await supabase
+      void supabase
         .from('representatives')
         .update({ auth_user_id: authUserId })
         .eq('id', repData.id);
     }
 
-    // 3. Find class_representative junction entry for this representative
-    const { data: classRepLink, error: classRepError } = await supabase
-      .from('class_representatives')
-      .select('class_id, slot')
-      .eq('representative_id', repData.id)
-      .single();
+    type NestedRepRow = {
+      id: string;
+      username?: string;
+      full_name: string;
+      roll_number: string;
+      email: string;
+      phone?: string;
+      avatar_url?: string;
+      auth_user_id?: string;
+    };
+    type NestedClassRow = {
+      id: string;
+      class_code: string;
+      department: string;
+      semester: string;
+      section: string;
+      academic_year: string;
+      total_students: number;
+      class_join_code: string;
+      class_reps?: Array<{ slot: RepSlot; representative: NestedRepRow | null }>;
+    };
+    type NestedAssignmentRow = {
+      slot: RepSlot;
+      class: NestedClassRow | null;
+    };
 
-    if (classRepError || !classRepLink) {
+    const assignments = (repData.assignments as unknown as NestedAssignmentRow[]) || [];
+    const primaryAssignment = assignments[0];
+
+    if (!primaryAssignment || !primaryAssignment.class) {
       return {
         authorized: false,
         representative: null,
@@ -250,46 +286,10 @@ export async function fetchRepresentativeClassData(
       };
     }
 
-    const assignedClassId = classRepLink.class_id;
-    const currentSlot: RepSlot = classRepLink.slot;
+    const currentSlot: RepSlot = primaryAssignment.slot;
+    const classData = primaryAssignment.class;
+    const allClassReps = classData.class_reps || [];
 
-    // 4. Fetch the assigned Class (secured by RLS)
-    const { data: classData, error: classError } = await supabase
-      .from('classes')
-      .select('*')
-      .eq('id', assignedClassId)
-      .single();
-
-    if (classError || !classData) {
-      return {
-        authorized: false,
-        representative: null,
-        coRepresentative: null,
-        classProfile: null,
-        error: 'Unable to retrieve assigned class details.',
-      };
-    }
-
-    // 5. Fetch all representatives assigned to this shared class (maximum 2)
-    const { data: allClassReps, error: allRepsError } = await supabase
-      .from('class_representatives')
-      .select(`
-        slot,
-        representative:representatives (*)
-      `)
-      .eq('class_id', assignedClassId);
-
-    if (allRepsError || !allClassReps) {
-      return {
-        authorized: false,
-        representative: null,
-        coRepresentative: null,
-        classProfile: null,
-        error: 'Failed to load class representatives roster.',
-      };
-    }
-
-    // Build representative objects
     const currentRepObj: Representative = {
       id: repData.id,
       username: repData.username,
@@ -305,19 +305,9 @@ export async function fetchRepresentativeClassData(
       authUserId: repData.auth_user_id,
     };
 
-    // Find Co-Rep
     let coRepObj: Representative | null = null;
     for (const item of allClassReps) {
-      const rep = item.representative as unknown as {
-        id: string;
-        username?: string;
-        full_name: string;
-        roll_number: string;
-        email: string;
-        phone?: string;
-        avatar_url?: string;
-        auth_user_id?: string;
-      };
+      const rep = item.representative;
       if (rep && rep.id !== repData.id) {
         coRepObj = {
           id: rep.id,
@@ -326,7 +316,7 @@ export async function fetchRepresentativeClassData(
           rollNumber: rep.roll_number,
           email: rep.email,
           phone: rep.phone || '',
-          slot: item.slot as RepSlot,
+          slot: item.slot,
           avatarInitials: getInitials(rep.full_name),
           avatarUrl: rep.avatar_url,
           lastActive: 'Connected',
@@ -337,7 +327,6 @@ export async function fetchRepresentativeClassData(
       }
     }
 
-    // Fallback placeholder if only 1 rep has registered yet
     if (!coRepObj) {
       const otherSlot: RepSlot = currentSlot === 'Primary Rep' ? 'Co-Rep' : 'Primary Rep';
       coRepObj = {

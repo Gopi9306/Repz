@@ -89,6 +89,15 @@ export function useDateSessionsQuery(classId: string, date: string) {
   });
 }
 
+export function useSessionSummariesQuery(classId: string) {
+  return useQuery({
+    queryKey: repzKeys.sessionSummaries(classId),
+    queryFn: () => attendanceService.getSessionSummaries(classId),
+    enabled: Boolean(classId),
+    staleTime: 45 * 1000,
+  });
+}
+
 export function useAllSessionsQuery(classId: string) {
   return useQuery({
     queryKey: repzKeys.allSessions(classId),

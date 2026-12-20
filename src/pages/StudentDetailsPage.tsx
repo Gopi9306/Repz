@@ -447,29 +447,18 @@ export const StudentDetailsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Top Action & Stats Bar */}
-      <Card className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
-        <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-xs">
-              <Users className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                  Student Directory
-                </h2>
-                <Badge variant="primary">{students.length} Enrolled</Badge>
-              </div>
-              <p className="mt-0.5 truncate text-xs text-slate-600 dark:text-slate-300">
-                {classProfile.classCode} • Shared roster managed by class representatives
-              </p>
-            </div>
-          </div>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Compact Roster Toolbar (no redundant page-title banner) */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <Badge variant="primary">{students.length} Students</Badge>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            {classProfile.classCode}
+          </span>
+        </div>
 
-          {/* Action Buttons: Add, Import, Export, Manage Columns, Toggle View */}
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Action Buttons: View Toggle, Columns, Import, Export, Add Student */}
+        <div className="flex flex-wrap items-center gap-2">
             {/* View Mode Toggle */}
             <div className="inline-flex h-9 items-center rounded-full border border-slate-200/80 bg-slate-100/80 p-0.5 dark:border-slate-800 dark:bg-[#0E1621]">
               <button
@@ -546,9 +535,8 @@ export const StudentDetailsPage: React.FC = () => {
             >
               Add Student
             </Button>
-          </div>
         </div>
-      </Card>
+      </div>
 
       {/* WhatsApp Search Bar & Filter Options */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-slate-800 dark:bg-[#111B27]">
@@ -652,7 +640,6 @@ export const StudentDetailsPage: React.FC = () => {
               </div>
             ) : (
               processedStudents.map((stu) => {
-                const isBelow75 = (stu.attendancePercentage || 0) < 75;
                 return (
                   <div
                     key={stu.id}
@@ -664,7 +651,7 @@ export const StudentDetailsPage: React.FC = () => {
                       <Avatar
                         name={stu.name}
                         size="md"
-                        variant={isBelow75 ? 'absent' : 'tint'}
+                        variant="tint"
                       />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -703,7 +690,7 @@ export const StudentDetailsPage: React.FC = () => {
                       className="flex shrink-0 items-center gap-2"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <Badge variant={isBelow75 ? 'absent' : 'primary'}>
+                      <Badge variant="primary">
                         {stu.attendancePercentage || 0}%
                       </Badge>
 
@@ -1194,7 +1181,7 @@ export const StudentDetailsPage: React.FC = () => {
                 <Avatar
                   name={viewStudent.name}
                   size="lg"
-                  variant={(viewStudent.attendancePercentage || 0) < 75 ? 'absent' : 'primary'}
+                  variant="primary"
                 />
                 <div>
                   <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -1205,7 +1192,7 @@ export const StudentDetailsPage: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <Badge variant={(viewStudent.attendancePercentage || 0) < 75 ? 'absent' : 'primary'}>
+              <Badge variant="primary">
                 {viewStudent.classesAttended || 0} / {viewStudent.totalClasses || 0} Sessions
               </Badge>
             </div>

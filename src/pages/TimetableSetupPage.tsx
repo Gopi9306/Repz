@@ -350,6 +350,14 @@ export const TimetableSetupPage: React.FC = () => {
     try {
       const parsed = await parseTimetableExcelFile(file);
       setExcelPreview(parsed);
+      setExcelMeta((prev) => ({
+        name:
+          parsed.detectedSemester ||
+          prev.name,
+        academicYear: parsed.detectedAcademicYear || prev.academicYear,
+        startDate: parsed.detectedStartDate || prev.startDate,
+        endDate: parsed.detectedEndDate || prev.endDate,
+      }));
       if (!parsed.isValid && parsed.errors.length > 0) {
         setExcelError(parsed.errors[0]);
       }
@@ -411,29 +419,19 @@ export const TimetableSetupPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Top Semester Selector & Management Header */}
-      <Card className="border-[#0878D1]/15 bg-gradient-to-br from-white via-white to-[#EAF4FC]/60 dark:border-[#0878D1]/25 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="primary">{classProfile.classCode}</Badge>
-              <Badge variant="success" dot>
-                Shared Configuration
-              </Badge>
-              <span className="text-xs font-medium text-slate-500">
-                {activeSemester?.academicYear || '2026-2027'}
-              </span>
-            </div>
-            <h2 className="mt-1.5 font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Compact Semester & Configuration Toolbar */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
               {activeSemester?.name || 'Semester Timetable'}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-              Configure once per semester • Select day order daily during attendance marking
-            </p>
+            <Badge variant="primary">{activeSemester?.academicYear || '2026-2027'}</Badge>
           </div>
+        </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
             {/* Semester Dropdown Switcher */}
             {semesters.length > 1 && (
               <select
@@ -470,10 +468,19 @@ export const TimetableSetupPage: React.FC = () => {
             <Button
               size="sm"
               variant="outline"
+              onClick={() => downloadTimetableTemplate()}
+              leftIcon={<Download className="h-3.5 w-3.5 text-[#0878D1]" />}
+            >
+              Download Standard Excel Template
+            </Button>
+
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => openExcelModal(null)}
               leftIcon={<Upload className="h-3.5 w-3.5 text-[#0878D1]" />}
             >
-              Upload Excel
+              Upload Timetable Excel
             </Button>
 
             <Button
@@ -484,9 +491,8 @@ export const TimetableSetupPage: React.FC = () => {
             >
               New Semester
             </Button>
-          </div>
         </div>
-      </Card>
+      </div>
 
       {!activeSemester ? (
         <Card className="px-5 py-12 text-center">
@@ -504,7 +510,15 @@ export const TimetableSetupPage: React.FC = () => {
               onClick={() => openExcelModal(null)}
               leftIcon={<Upload className="h-4 w-4" />}
             >
-              Upload Excel Timetable
+              Upload Timetable Excel
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => downloadTimetableTemplate()}
+              leftIcon={<Download className="h-4 w-4" />}
+            >
+              Download Standard Excel Template
             </Button>
             <Button
               size="sm"
@@ -533,15 +547,12 @@ export const TimetableSetupPage: React.FC = () => {
                     <Badge variant="primary">Expected Usage: 6 Months</Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                    Uploaded:{' '}
+                    Uploaded{' '}
                     <strong className="text-slate-800 dark:text-slate-100">
                       {formatDateDisplayIST((activeSemester.uploadedAt || activeSemester.createdAt || activeSemester.startDate).split('T')[0])}
                     </strong>{' '}
                     • Day Orders: <strong>{dayOrders.map((d) => d.code).join(', ') || 'A–F'}</strong> •{' '}
                     {activeSemester.totalPeriodsPerDay} Periods/Day • {subjects.length} Subjects
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Retained permanently until manually deleted or replaced. The 6-month usage period is informational only.
                   </p>
                 </div>
               </div>
@@ -682,7 +693,35 @@ export const TimetableSetupPage: React.FC = () => {
                           <MapPin className="h-3 w-3" />
                           {slot.room || 'LH-302'}
                         </span>
+                        {slot.facultyName && (
+                          <>
+                            <span>•</span>
+                            <span className="font-medium text-slate-700 dark:text-slate-300">
+                              {slot.facultyName}
+                            </span>
+                          </>
+                        )}
                       </p>
+
+                      {slot.allocations && slot.allocations.length > 1 && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {slot.allocations.map((alloc, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 rounded-full border border-[#0878D1]/20 bg-[#EAF4FC]/70 px-2 py-0.5 text-[10px] font-semibold text-[#005A9E] dark:border-[#0878D1]/30 dark:bg-[#0878D1]/15 dark:text-[#7CC4FA]"
+                            >
+                              <span>{alloc.courseAbbreviation || alloc.courseCode}</span>
+                              {alloc.facultyFullName && (
+                                <span className="text-slate-600 dark:text-slate-300">
+                                  • {alloc.facultyFullName}
+                                </span>
+                              )}
+                              {alloc.batch && <span>({alloc.batch})</span>}
+                              {alloc.electiveGroup && <span>[{alloc.electiveGroup}]</span>}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1244,10 +1283,10 @@ export const TimetableSetupPage: React.FC = () => {
           <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0878D1]/30 bg-[#EAF4FC]/30 p-5 text-center dark:border-slate-700 dark:bg-[#0E1621]">
             <FileSpreadsheet className="h-8 w-8 text-[#0878D1]" />
             <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
-              Select Semester Timetable Excel (.xlsx, .xls, .csv)
+              Select Standard Timetable Excel (.xlsx, .xls, .csv)
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Supports Day Orders A–F in either Matrix grid or row-wise Period format
+              Reads Timetable, Course Master &amp; Faculty Master sheets and groups multi-faculty practicals automatically
             </p>
             <input
               ref={excelInputRef}
@@ -1270,10 +1309,10 @@ export const TimetableSetupPage: React.FC = () => {
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={downloadTimetableTemplate}
+                onClick={() => downloadTimetableTemplate()}
                 leftIcon={<Download className="h-3.5 w-3.5" />}
               >
-                Download Template
+                Download Standard Template
               </Button>
             </div>
             {excelFile && (
@@ -1283,7 +1322,7 @@ export const TimetableSetupPage: React.FC = () => {
             )}
           </div>
 
-          {/* Semester Details */}
+          {/* Auto-detected Semester Details (editable before confirmation) */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="repz-label">Semester Title</label>
@@ -1305,6 +1344,26 @@ export const TimetableSetupPage: React.FC = () => {
                 className="repz-input"
               />
             </div>
+            <div>
+              <label className="repz-label">Start Date</label>
+              <input
+                type="date"
+                required
+                value={excelMeta.startDate}
+                onChange={(e) => setExcelMeta({ ...excelMeta, startDate: e.target.value })}
+                className="repz-input"
+              />
+            </div>
+            <div>
+              <label className="repz-label">End Date</label>
+              <input
+                type="date"
+                required
+                value={excelMeta.endDate}
+                onChange={(e) => setExcelMeta({ ...excelMeta, endDate: e.target.value })}
+                className="repz-input"
+              />
+            </div>
           </div>
 
           {/* Preview Before Activation */}
@@ -1315,39 +1374,75 @@ export const TimetableSetupPage: React.FC = () => {
                   Validation &amp; Preview Summary
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {excelPreview.detectedClassCode && (
+                    <Badge variant="primary">Class: {excelPreview.detectedClassCode}</Badge>
+                  )}
                   <Badge variant="primary">Day Orders: {excelPreview.dayOrderCodes.join(', ')}</Badge>
-                  <Badge variant="neutral">{excelPreview.subjects.length} Subjects</Badge>
-                  <Badge variant="success">{excelPreview.slots.length} Slots</Badge>
+                  <Badge variant="neutral">{excelPreview.coursesCount} Courses</Badge>
+                  {excelPreview.facultyCount > 0 && (
+                    <Badge variant="neutral">{excelPreview.facultyCount} Faculty</Badge>
+                  )}
+                  <Badge variant="success">
+                    {excelPreview.slots.length} Period Sessions ({excelPreview.allocationCount} Allocations)
+                  </Badge>
                 </div>
               </div>
 
               {excelPreview.warnings.length > 0 && (
                 <div className="max-h-20 overflow-y-auto rounded-xl bg-amber-50 p-2 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                  {excelPreview.warnings.slice(0, 4).map((w, idx) => (
+                  {excelPreview.warnings.slice(0, 5).map((w, idx) => (
                     <p key={idx}>{w}</p>
                   ))}
                 </div>
               )}
 
-              <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]">
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-500 dark:bg-slate-800">
                     <tr>
-                      <th className="p-2">Day Order</th>
-                      <th className="p-2">Period</th>
-                      <th className="p-2">Subject</th>
-                      <th className="p-2">Room</th>
+                      <th className="p-2">Day / Period</th>
+                      <th className="p-2">Course(s) &amp; Type</th>
+                      <th className="p-2">Faculty &amp; Batch Allocations</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {excelPreview.slots.slice(0, 30).map((slot, idx) => (
+                    {excelPreview.slots.map((slot, idx) => (
                       <tr key={idx}>
-                        <td className="p-2 font-bold text-[#0878D1]">Order {slot.dayOrderCode}</td>
-                        <td className="p-2">P{slot.periodNumber} ({slot.startTime})</td>
-                        <td className="p-2 font-medium text-slate-800 dark:text-slate-200">
-                          {slot.subjectCode} — {slot.subjectName}
+                        <td className="p-2 align-top whitespace-nowrap font-bold text-[#0878D1]">
+                          DO {slot.dayOrderCode} • P{slot.periodNumber}
+                          <div className="text-[10px] font-normal text-slate-500">{slot.startTime}</div>
                         </td>
-                        <td className="p-2 text-slate-500">{slot.room}</td>
+                        <td className="p-2 align-top font-medium text-slate-800 dark:text-slate-200">
+                          <div>{slot.subjectCode} — {slot.subjectName}</div>
+                          <div className="mt-0.5 text-[10px] text-slate-500">
+                            {slot.allocations[0]?.sessionType || slot.sessionType} • {slot.room}
+                          </div>
+                        </td>
+                        <td className="p-2 align-top text-slate-600 dark:text-slate-300">
+                          {slot.allocations.length > 0 ? (
+                            <div className="space-y-0.5">
+                              {slot.allocations.map((a, aIdx) => (
+                                <div key={aIdx} className="text-[11px]">
+                                  <span className="font-semibold">
+                                    {a.facultyFullName || a.facultyInitial || 'Unassigned'}
+                                  </span>
+                                  {a.batch && (
+                                    <span className="ml-1 text-[#0878D1] dark:text-[#66B8FA]">
+                                      ({a.batch})
+                                    </span>
+                                  )}
+                                  {a.electiveGroup && (
+                                    <span className="ml-1 text-slate-500">
+                                      [{a.electiveGroup}]
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            slot.facultyName || '—'
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

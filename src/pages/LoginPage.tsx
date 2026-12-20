@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 
@@ -28,7 +27,6 @@ export const LoginPage: React.FC = () => {
     requestPasswordReset,
     authError,
     clearAuthError,
-    isConfigured,
   } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -122,18 +120,15 @@ export const LoginPage: React.FC = () => {
 
       <div className="mx-auto w-full max-w-md animate-page-in">
         {/* Brand Header */}
-        <div className="mb-6 flex flex-col items-center text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-[#0878D1] text-white shadow-md shadow-[#0878D1]/25">
-            <GraduationCap className="h-7 w-7" />
+        <div className="mb-5 flex flex-col items-center text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-sm shadow-[#0878D1]/25">
+            <GraduationCap className="h-6 w-6" />
           </div>
-          <div className="mt-3 flex items-center gap-2">
-            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Repz
-            </h1>
-            <Badge variant="primary">Class Rep Portal</Badge>
-          </div>
-          <p className="mt-1 text-xs text-slate-500 sm:text-sm dark:text-slate-400">
-            Assigned Class Attendance Management System
+          <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Repz
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Class Representative Attendance Portal
           </p>
         </div>
 
@@ -173,7 +168,7 @@ export const LoginPage: React.FC = () => {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="Enter representative username"
-                  className="h-11 w-full rounded-2xl border border-slate-300 bg-slate-50/50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50/50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
                 />
               </div>
             </div>
@@ -199,7 +194,7 @@ export const LoginPage: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your representative password"
-                  className="h-11 w-full rounded-2xl border border-slate-300 bg-slate-50/50 pr-11 pl-10 text-sm text-slate-900 transition-colors focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50/50 pr-11 pl-10 text-sm text-slate-900 transition-colors focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#172434]/60 dark:text-white dark:focus:bg-[#172434]"
                 />
                 <button
                   type="button"
@@ -246,35 +241,14 @@ export const LoginPage: React.FC = () => {
               className="mt-1 font-bold"
               disabled={isSubmitting}
             >
-              {isSubmitting ? 'Authenticating Representative...' : 'Sign In as Representative'}
+              {isSubmitting ? 'Signing In...' : 'Sign In'}
             </Button>
           </form>
 
-          {/* Security & Access Restriction Notice */}
-          <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-[#0E1621]">
-            <div className="flex items-start gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0878D1]" />
-              <p>
-                <strong className="font-semibold text-slate-700 dark:text-slate-300">
-                  Controlled Portal:
-                </strong>{' '}
-                Self-registration is disabled. Only the 2 designated representatives provisioned by the department can access this portal.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-slate-400">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              isConfigured ? 'bg-emerald-500' : 'bg-amber-400'
-            }`}
-          />
-          <span>
-            {isConfigured
-              ? 'Supabase Authentication & RLS Live'
-              : 'Local Preview Mode Active'}
-          </span>
+          <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0878D1]" />
+            <span>Authorized class representatives only</span>
+          </p>
         </div>
       </div>
 
@@ -332,7 +306,7 @@ export const LoginPage: React.FC = () => {
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
                   placeholder="Enter representative username or college email"
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-10 text-xs text-slate-900 focus:border-[#0878D1] focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-[#0E1621] dark:text-white dark:focus:bg-[#111B27]"
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-10 text-xs text-slate-900 focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-white dark:focus:bg-[#111B27]"
                 />
               </div>
               <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">

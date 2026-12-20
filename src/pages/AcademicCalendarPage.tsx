@@ -458,69 +458,58 @@ export const AcademicCalendarPage: React.FC = () => {
   const uncertainEntriesCount = calendarEntries.filter((e) => e.isUncertain).length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
-      {/* 1. TOP HEADER & ACADEMIC YEAR SELECTOR                                     */}
+      {/* 1. COMPACT CALENDAR TOOLBAR & ACADEMIC YEAR SELECTOR                      */}
       {/* ========================================================================= */}
-      <Card className="overflow-hidden border-[#0878D1]/20 bg-gradient-to-br from-white via-white to-[#EAF4FC] dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/15">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="primary">Academic Calendar</Badge>
-              {selectedCalendar?.status === 'active' ? (
-                <Badge variant="success" dot>
-                  Active Calendar (v{selectedCalendar.version})
-                </Badge>
-              ) : selectedCalendar ? (
-                <Badge variant="warning">
-                  Draft Version {selectedCalendar.version}
-                </Badge>
-              ) : (
-                <Badge variant="absent">No Calendar Uploaded</Badge>
-              )}
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {classProfile.classCode} • {classProfile.department}
-              </span>
-            </div>
-
-            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
-              Dynamic Day-Order Calendar
-            </h2>
-            <p className="text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-slate-300">
-              Upload and manage college day orders (A, B, C...) for each academic year without code changes.
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-            {/* Academic Year Switcher Dropdown */}
-            <select
-              value={selectedAYCode}
-              onChange={(e) => handleSelectAcademicYear(e.target.value)}
-              className="h-10 rounded-full border border-slate-200 bg-white px-4 text-xs font-bold text-slate-800 shadow-xs focus:border-[#0878D1] focus:outline-hidden dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
-            >
-              {academicYears.map((ay) => (
-                <option key={ay.id} value={ay.code}>
-                  AY {ay.code} {ay.isCurrent ? '(Current)' : ''}
-                </option>
-              ))}
-            </select>
-
-            <Button
-              onClick={() => setActiveTab('upload')}
-              leftIcon={<Upload className="h-4 w-4" />}
-            >
-              Upload Calendar
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setOverrideModalOpen(true)}
-              leftIcon={<Plus className="h-4 w-4" />}
-            >
-              Date Override
-            </Button>
-          </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedCalendar?.status === 'active' ? (
+            <Badge variant="success" dot>
+              Active Calendar (v{selectedCalendar.version})
+            </Badge>
+          ) : selectedCalendar ? (
+            <Badge variant="warning">
+              Draft v{selectedCalendar.version}
+            </Badge>
+          ) : (
+            <Badge variant="absent">No Calendar Uploaded</Badge>
+          )}
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {classProfile.classCode}
+          </span>
         </div>
-      </Card>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <select
+            value={selectedAYCode}
+            onChange={(e) => handleSelectAcademicYear(e.target.value)}
+            className="h-9 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 shadow-2xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#111B27] dark:text-slate-100"
+          >
+            {academicYears.map((ay) => (
+              <option key={ay.id} value={ay.code}>
+                AY {ay.code} {ay.isCurrent ? '(Current)' : ''}
+              </option>
+            ))}
+          </select>
+
+          <Button
+            size="sm"
+            onClick={() => setActiveTab('upload')}
+            leftIcon={<Upload className="h-3.5 w-3.5" />}
+          >
+            Upload Calendar
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setOverrideModalOpen(true)}
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+          >
+            Date Override
+          </Button>
+        </div>
+      </div>
 
       {/* ========================================================================= */}
       {/* ACTIVE CONFIGURATION LIFECYCLE BAR (1 Year / 12 Months — Informational)   */}
@@ -540,15 +529,12 @@ export const AcademicCalendarPage: React.FC = () => {
                   <Badge variant="primary">Expected Usage: 1 Year (12 Months)</Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                  Uploaded:{' '}
+                  Uploaded{' '}
                   <strong className="text-slate-800 dark:text-slate-100">
                     {formatDateDisplayIST(selectedCalendar.createdAt.split('T')[0])}
                   </strong>{' '}
-                  • AY <strong>{selectedCalendar.academicYearCode}</strong> • Version{' '}
-                  <strong>v{selectedCalendar.version}</strong> ({selectedCalendar.workingDays} working / {selectedCalendar.holidays} holidays)
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Kept permanently until manually deleted or replaced. The 1-year usage period is informational only.
+                  • AY <strong>{selectedCalendar.academicYearCode}</strong> •{' '}
+                  v{selectedCalendar.version} ({selectedCalendar.workingDays} working / {selectedCalendar.holidays} holidays)
                 </p>
               </div>
             </div>
