@@ -15,6 +15,14 @@ export interface Representative {
   authUserId?: string;
 }
 
+export interface AdminProfile {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  authUserId?: string;
+}
+
 export interface ClassProfile {
   id: string;
   classCode: string;
@@ -103,15 +111,16 @@ export interface Subject {
 }
 
 export interface PeriodAllocation {
-  courseCode: string;
+  academicPeriod?: string;
+  classCode?: string;
   courseAbbreviation?: string;
+  courseCode: string;
   courseTitle: string;
-  sessionType: 'Theory' | 'Practical' | 'Elective' | 'Lecture' | 'Lab' | 'Tutorial';
+  sessionType: 'Theory' | 'Practical' | 'Elective';
+  batchGroup?: string;
   facultyInitial?: string;
   facultyFullName?: string;
-  batch?: string;
-  electiveGroup?: string;
-  room?: string;
+  notes?: string;
 }
 
 export interface PeriodSlot {

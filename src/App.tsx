@@ -30,6 +30,9 @@ const RemindersPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
 
 const RouteContentFallback: React.FC = () => (
   <div className="space-y-4 py-2">
@@ -39,7 +42,7 @@ const RouteContentFallback: React.FC = () => (
 );
 
 const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isRepAuthenticated, isAdminAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
     return (
@@ -54,7 +57,38 @@ const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }
     );
   }
 
-  if (!isAuthenticated) {
+  if (isAdminAuthenticated) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  if (!isRepAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const AdminProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAdminAuthenticated, isRepAuthenticated, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F3F6FA] dark:bg-[#0B111A]">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-8 w-8 animate-spin text-[#0878D1]" />
+          <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
+            Verifying administrator credentials...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isRepAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (!isAdminAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
@@ -62,7 +96,7 @@ const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }
 };
 
 const PublicLoginRoute: React.FC = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isRepAuthenticated, isAdminAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
     return (
@@ -72,7 +106,11 @@ const PublicLoginRoute: React.FC = () => {
     );
   }
 
-  if (isAuthenticated) {
+  if (isAdminAuthenticated) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  if (isRepAuthenticated) {
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -87,6 +125,16 @@ export function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<PublicLoginRoute />} />
+              <Route
+                path="/admin"
+                element={
+                  <AdminProtectedRoute>
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <AdminDashboardPage />
+                    </Suspense>
+                  </AdminProtectedRoute>
+                }
+              />
               <Route
                 element={
                   <RepProtectedRoute>

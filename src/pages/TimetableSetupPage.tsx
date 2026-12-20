@@ -36,6 +36,7 @@ import {
   parseTimetableExcelFile,
   TimetableImportPreview,
 } from '../services/timetableParserService';
+import { downloadExportedTimetable } from '../services/timetableTemplateBuilder';
 import { formatDateDisplayIST } from '../utils/retentionUtils';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -471,8 +472,27 @@ export const TimetableSetupPage: React.FC = () => {
               onClick={() => downloadTimetableTemplate()}
               leftIcon={<Download className="h-3.5 w-3.5 text-[#0878D1]" />}
             >
-              Download Standard Excel Template
+              Download Sample Format
             </Button>
+
+            {activeSemester && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  downloadExportedTimetable({
+                    semester: activeSemester,
+                    classCode: classProfile.classCode,
+                    dayOrders,
+                    subjects,
+                    slots: periodSlots,
+                  })
+                }
+                leftIcon={<FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />}
+              >
+                Export
+              </Button>
+            )}
 
             <Button
               size="sm"
@@ -480,7 +500,7 @@ export const TimetableSetupPage: React.FC = () => {
               onClick={() => openExcelModal(null)}
               leftIcon={<Upload className="h-3.5 w-3.5 text-[#0878D1]" />}
             >
-              Upload Timetable Excel
+              Upload Timetable
             </Button>
 
             <Button
@@ -510,7 +530,7 @@ export const TimetableSetupPage: React.FC = () => {
               onClick={() => openExcelModal(null)}
               leftIcon={<Upload className="h-4 w-4" />}
             >
-              Upload Timetable Excel
+              Upload Timetable
             </Button>
             <Button
               size="sm"
@@ -518,7 +538,7 @@ export const TimetableSetupPage: React.FC = () => {
               onClick={() => downloadTimetableTemplate()}
               leftIcon={<Download className="h-4 w-4" />}
             >
-              Download Standard Excel Template
+              Download Sample Format
             </Button>
             <Button
               size="sm"
@@ -716,8 +736,7 @@ export const TimetableSetupPage: React.FC = () => {
                                   • {alloc.facultyFullName}
                                 </span>
                               )}
-                              {alloc.batch && <span>({alloc.batch})</span>}
-                              {alloc.electiveGroup && <span>[{alloc.electiveGroup}]</span>}
+                              {alloc.batchGroup && <span>({alloc.batchGroup})</span>}
                             </span>
                           ))}
                         </div>
@@ -1283,10 +1302,10 @@ export const TimetableSetupPage: React.FC = () => {
           <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0878D1]/30 bg-[#EAF4FC]/30 p-5 text-center dark:border-slate-700 dark:bg-[#0E1621]">
             <FileSpreadsheet className="h-8 w-8 text-[#0878D1]" />
             <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
-              Select Standard Timetable Excel (.xlsx, .xls, .csv)
+              Select Timetable Excel (.xlsx, .xls)
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Reads Timetable, Course Master &amp; Faculty Master sheets and groups multi-faculty practicals automatically
+              Reads Timetable, Course Master, Faculty Master &amp; Instructions sheets and preserves multi-faculty batch allocations
             </p>
             <input
               ref={excelInputRef}
@@ -1312,7 +1331,7 @@ export const TimetableSetupPage: React.FC = () => {
                 onClick={() => downloadTimetableTemplate()}
                 leftIcon={<Download className="h-3.5 w-3.5" />}
               >
-                Download Standard Template
+                Download Sample Format
               </Button>
             </div>
             {excelFile && (
@@ -1388,6 +1407,14 @@ export const TimetableSetupPage: React.FC = () => {
                 </div>
               </div>
 
+              {excelPreview.errors.length > 0 && (
+                <div className="max-h-24 overflow-y-auto rounded-xl border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                  {excelPreview.errors.map((err, idx) => (
+                    <p key={idx}>{err}</p>
+                  ))}
+                </div>
+              )}
+
               {excelPreview.warnings.length > 0 && (
                 <div className="max-h-20 overflow-y-auto rounded-xl bg-amber-50 p-2 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                   {excelPreview.warnings.slice(0, 5).map((w, idx) => (
@@ -1426,14 +1453,14 @@ export const TimetableSetupPage: React.FC = () => {
                                   <span className="font-semibold">
                                     {a.facultyFullName || a.facultyInitial || 'Unassigned'}
                                   </span>
-                                  {a.batch && (
+                                  {a.batchGroup && (
                                     <span className="ml-1 text-[#0878D1] dark:text-[#66B8FA]">
-                                      ({a.batch})
+                                      ({a.batchGroup})
                                     </span>
                                   )}
-                                  {a.electiveGroup && (
-                                    <span className="ml-1 text-slate-500">
-                                      [{a.electiveGroup}]
+                                  {a.notes && (
+                                    <span className="ml-1 text-slate-400">
+                                      • {a.notes}
                                     </span>
                                   )}
                                 </div>

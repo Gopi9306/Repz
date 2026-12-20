@@ -1,5 +1,11 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { ClassProfile, Representative, RepSlot } from '../types';
+import { AdminProfile, ClassProfile, Representative, RepSlot } from '../types';
+
+export interface AdminAuthResult {
+  authorized: boolean;
+  adminProfile: AdminProfile | null;
+  error?: string;
+}
 
 export interface RepAuthResult {
   authorized: boolean;
@@ -383,4 +389,132 @@ function getInitials(name: string): string {
   if (parts.length === 0 || !parts[0]) return 'CR';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+/**
+ * Resolves an authorized admin's email from their separate admin username.
+ */
+export async function resolveAdminEmailFromUsername(username: string): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase) {
+    return null;
+  }
+
+  const cleanUsername = username.trim().toLowerCase();
+  if (!cleanUsername) return null;
+  if (cleanUsername.includes('@')) {
+    return cleanUsername;
+  }
+
+  try {
+    const { data: rpcEmail, error: rpcError } = await supabase.rpc(
+      'get_admin_email_by_username',
+      { p_username: cleanUsername }
+    );
+    if (!rpcError && rpcEmail) {
+      return rpcEmail as string;
+    }
+
+    const { data: adminRow, error: adminErr } = await supabase
+      .from('admins')
+      .select('email')
+      .or(`username.ilike.${cleanUsername},email.ilike.${cleanUsername}`)
+      .maybeSingle();
+
+    if (!adminErr && adminRow?.email) {
+      return adminRow.email;
+    }
+  } catch (err) {
+    console.warn('Admin username resolution error:', err);
+  }
+
+  return null;
+}
+
+/**
+ * Signs in an administrator via Supabase Auth using separate admin username & password.
+ */
+export async function signInAdminWithUsername(username: string, password: string) {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured. Admin login requires a live Supabase connection.');
+  }
+
+  const cleanUsername = username.trim();
+  if (!cleanUsername) {
+    throw new Error('Please enter your admin username.');
+  }
+  if (!password) {
+    throw new Error('Please enter your admin password.');
+  }
+
+  const resolvedEmail = await resolveAdminEmailFromUsername(cleanUsername);
+  if (!resolvedEmail) {
+    throw new Error('Invalid admin username or password.');
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: resolvedEmail,
+    password,
+  });
+
+  if (error) {
+    throw new Error('Invalid admin username or password.');
+  }
+
+  return data;
+}
+
+/**
+ * Verifies whether the authenticated Supabase user exists in public.admins (enforced by RLS).
+ */
+export async function fetchAdminProfile(
+  userEmail: string,
+  authUserId?: string
+): Promise<AdminAuthResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      authorized: false,
+      adminProfile: null,
+      error: 'Supabase client is not configured.',
+    };
+  }
+
+  try {
+    const { data: adminData, error: adminError } = await supabase
+      .from('admins')
+      .select('id, username, full_name, email, auth_user_id')
+      .or(`email.ilike.${userEmail}${authUserId ? `,auth_user_id.eq.${authUserId}` : ''}`)
+      .maybeSingle();
+
+    if (adminError || !adminData) {
+      return {
+        authorized: false,
+        adminProfile: null,
+        error: 'Access restricted: This account is not an authorized Repz administrator.',
+      };
+    }
+
+    if (authUserId && adminData.auth_user_id !== authUserId) {
+      void supabase
+        .from('admins')
+        .update({ auth_user_id: authUserId })
+        .eq('id', adminData.id);
+    }
+
+    return {
+      authorized: true,
+      adminProfile: {
+        id: adminData.id,
+        username: adminData.username,
+        fullName: adminData.full_name,
+        email: adminData.email,
+        authUserId: adminData.auth_user_id,
+      },
+    };
+  } catch (err: unknown) {
+    return {
+      authorized: false,
+      adminProfile: null,
+      error: err instanceof Error ? err.message : 'Admin authorization error.',
+    };
+  }
 }

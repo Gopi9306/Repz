@@ -1,16 +1,23 @@
 import * as XLSX from 'xlsx';
 import { PeriodAllocation, Subject } from '../types';
 import { DEFAULT_PERIOD_TIMES } from './timetableService';
-import { downloadUniversalTimetableTemplate } from './timetableTemplateBuilder';
+import {
+  COURSE_MASTER_COLUMNS,
+  FACULTY_MASTER_COLUMNS,
+  TIMETABLE_COLUMNS,
+  TIMETABLE_SHEET_NAMES,
+  downloadTimetableSampleFormat,
+} from './timetableTemplateBuilder';
 
-export interface ParsedCourseMasterItem {
-  courseCode: string;
+export interface CourseMasterRecord {
   courseAbbreviation: string;
+  courseCode: string;
   courseTitle: string;
   courseType: 'Theory' | 'Practical' | 'Elective';
+  notes: string;
 }
 
-export interface ParsedFacultyMasterItem {
+export interface FacultyMasterRecord {
   facultyInitial: string;
   facultyFullName: string;
 }
@@ -40,7 +47,7 @@ export interface ParsedTimetableSubject {
 export interface TimetableImportPreview {
   fileName: string;
   fileSize: number;
-  formatDetected: 'universal-multi-sheet' | 'row-based' | 'matrix';
+  detectedAcademicPeriod?: string;
   detectedAcademicYear?: string;
   detectedSemester?: string;
   detectedClassCode?: string;
@@ -51,6 +58,8 @@ export interface TimetableImportPreview {
   allocationCount: number;
   dayOrderCodes: string[];
   totalPeriodsPerDay: number;
+  courseMaster: CourseMasterRecord[];
+  facultyMaster: FacultyMasterRecord[];
   subjects: ParsedTimetableSubject[];
   slots: ParsedTimetableSlot[];
   warnings: string[];
@@ -85,15 +94,27 @@ function lastDayOfMonth(year: number, monthIdx: number): number {
   return new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
 }
 
-function inferTermDates(
-  semesterLabel?: string,
-  academicYear?: string
-): { startDate?: string; endDate?: string } {
-  const text = `${semesterLabel || ''} ${academicYear || ''}`;
-  // Match month-year pairs e.g. "Nov 2026 - Apr 2027" or "November 2026 – April 2027"
-  const pairMatch = text.match(
+function cleanExampleTag(value: string): string {
+  return value.replace(/\[EXAMPLE\]/gi, '').replace(/^EXAMPLE:\s*/i, '').trim();
+}
+
+function inferMetadataFromAcademicPeriod(academicPeriod?: string): {
+  academicYear?: string;
+  semesterName?: string;
+  startDate?: string;
+  endDate?: string;
+} {
+  const cleaned = cleanExampleTag(academicPeriod || '');
+  if (!cleaned) return {};
+
+  // Match month-year spans like "Nov 2026 - Apr 2027"
+  const pairMatch = cleaned.match(
     /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{4})\s*[-–to]+\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{4})\b/i
   );
+
+  let startDate: string | undefined;
+  let endDate: string | undefined;
+  let academicYear: string | undefined;
 
   if (pairMatch) {
     const m1 = MONTH_INDEX[pairMatch[1].toLowerCase()];
@@ -101,26 +122,28 @@ function inferTermDates(
     const m2 = MONTH_INDEX[pairMatch[3].toLowerCase()];
     const y2 = parseInt(pairMatch[4], 10);
     if (m1 !== undefined && m2 !== undefined) {
-      return {
-        startDate: toISODate(y1, m1, 1),
-        endDate: toISODate(y2, m2, lastDayOfMonth(y2, m2)),
-      };
+      startDate = toISODate(y1, m1, 1);
+      endDate = toISODate(y2, m2, lastDayOfMonth(y2, m2));
+      academicYear = y1 === y2 ? `${y1}-${y1 + 1}` : `${y1}-${y2}`;
     }
   }
 
-  // Fallback to Academic Year "2026-2027"
-  const ayMatch = (academicYear || '').match(/^(\d{4})\s*[-–/]\s*(\d{2,4})$/);
-  if (ayMatch) {
-    const y1 = parseInt(ayMatch[1], 10);
-    const rawY2 = ayMatch[2];
+  const ayExplicit = cleaned.match(/\b(20\d{2})\s*[-–/]\s*(20\d{2}|\d{2})\b/);
+  if (ayExplicit && !academicYear) {
+    const y1 = parseInt(ayExplicit[1], 10);
+    const rawY2 = ayExplicit[2];
     const y2 = rawY2.length === 2 ? Math.floor(y1 / 100) * 100 + parseInt(rawY2, 10) : parseInt(rawY2, 10);
-    return {
-      startDate: `${y1}-07-01`,
-      endDate: `${y2}-05-30`,
-    };
+    academicYear = `${y1}-${y2}`;
+    startDate = `${y1}-07-01`;
+    endDate = `${y2}-05-30`;
   }
 
-  return {};
+  return {
+    academicYear,
+    semesterName: cleaned,
+    startDate,
+    endDate,
+  };
 }
 
 function normalizeDayOrderCode(raw: unknown): string {
@@ -128,201 +151,220 @@ function normalizeDayOrderCode(raw: unknown): string {
   const str = String(raw).trim().toUpperCase();
   if (!str) return '';
   const match =
-    str.match(/^DAY\s*ORDER\s*[-:]?\s*([A-Z0-9]{1,2})$/i) ||
-    str.match(/^DO\s*[-:]?\s*([A-Z0-9]{1,2})$/i) ||
-    str.match(/^ORDER\s*[-:]?\s*([A-Z0-9]{1,2})$/i);
+    str.match(/^DAY\s*ORDER\s*[-:]?\s*([A-Z0-9]{1,3})$/i) ||
+    str.match(/^DO\s*[-:]?\s*([A-Z0-9]{1,3})$/i) ||
+    str.match(/^ORDER\s*[-:]?\s*([A-Z0-9]{1,3})$/i);
   if (match && match[1]) return match[1].toUpperCase();
-  if (/^[A-F]$/.test(str)) return str;
   if (/^[A-Z0-9]{1,3}$/.test(str)) return str;
   return '';
 }
 
-function normalizeStandardSessionType(raw: unknown): 'Theory' | 'Practical' | 'Elective' {
+function parseSessionType(raw: unknown): 'Theory' | 'Practical' | 'Elective' | null {
   const s = String(raw || '').trim().toLowerCase();
-  if (s.includes('pract') || s.includes('lab')) return 'Practical';
-  if (s.includes('elect')) return 'Elective';
-  return 'Theory';
+  if (!s) return null;
+  if (s === 'theory' || s === 'lecture') return 'Theory';
+  if (s === 'practical' || s === 'lab') return 'Practical';
+  if (s === 'elective') return 'Elective';
+  return null;
 }
 
-function mapToSubjectSessionType(raw: string): Subject['sessionType'] {
-  const s = raw.toLowerCase();
-  if (s.includes('pract') || s.includes('lab')) return 'Lab';
-  if (s.includes('tut')) return 'Tutorial';
+function toSubjectSessionType(sessionType: 'Theory' | 'Practical' | 'Elective'): Subject['sessionType'] {
+  if (sessionType === 'Practical') return 'Lab';
   return 'Lecture';
 }
 
-function parseCellSubjectString(rawCell: string): {
-  subjectCode: string;
-  subjectName: string;
-  sessionType: Subject['sessionType'];
-  room: string;
-} {
-  const trimmed = rawCell.trim();
-  let room = 'LH-302';
-  let working = trimmed;
-
-  const roomMatch = working.match(/[([]\s*([A-Za-z0-9-/\s]{2,20})\s*[)\]]\s*$/);
-  if (roomMatch && roomMatch[1]) {
-    room = roomMatch[1].trim();
-    working = working.slice(0, roomMatch.index).trim();
-  }
-
-  let subjectCode = '';
-  let subjectName = working;
-
-  const splitMatch = working.match(/^([A-Z]{2,6}\s*-?\s*\d{2,4}[A-Z]?)\s*[-:|/\n]+\s*(.+)$/i);
-  if (splitMatch) {
-    subjectCode = splitMatch[1].replace(/\s+/g, '').toUpperCase();
-    subjectName = splitMatch[2].trim();
-  } else {
-    const cleanWords = working.replace(/[^A-Za-z0-9\s]/g, '').trim().split(/\s+/);
-    subjectCode =
-      cleanWords.length === 1
-        ? cleanWords[0].slice(0, 8).toUpperCase()
-        : cleanWords.map((w) => w[0]).join('').slice(0, 6).toUpperCase();
-    subjectName = working;
-  }
-
-  const sessionType: Subject['sessionType'] = /lab|pract/i.test(working)
-    ? 'Lab'
-    : /tut/i.test(working)
-      ? 'Tutorial'
-      : 'Lecture';
-
-  return {
-    subjectCode: subjectCode || 'SUB',
-    subjectName: subjectName || trimmed,
-    sessionType,
-    room,
-  };
+function getHeaderMap(sheet: XLSX.WorkSheet): string[] {
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+  const headerRow = (matrix[0] || []) as unknown[];
+  return headerRow.map((h) => String(h || '').trim());
 }
 
-function findHeader(headers: string[], pattern: RegExp): string | undefined {
-  return headers.find((h) => pattern.test(h.trim()));
+function extractRoomFromNotes(notes: string, fallbackRoom: string): string {
+  const roomMatch = notes.match(/\b((?:LH|Lab|CR|Room|Hall)[-\s]?[A-Za-z0-9]+)\b/i);
+  return roomMatch ? roomMatch[1] : fallbackRoom;
 }
 
 function formatFacultyAssignment(a: PeriodAllocation): string {
   const name = a.facultyFullName || a.facultyInitial || '';
   const tags: string[] = [];
-  if (a.batch) tags.push(a.batch);
-  if (a.electiveGroup) tags.push(a.courseAbbreviation || a.courseCode);
+  if (a.batchGroup) tags.push(a.batchGroup);
+  if (a.sessionType === 'Elective' && (a.courseAbbreviation || a.courseCode)) {
+    tags.push(a.courseAbbreviation || a.courseCode);
+  }
   if (!name && tags.length === 0) return '';
   if (!name) return tags.join(' • ');
   return tags.length > 0 ? `${name} (${tags.join(', ')})` : name;
 }
 
 /**
- * Parses an Excel (.xlsx/.xls/.csv) Semester Timetable workbook.
- * Supports:
- * 1. Universal 4-sheet Repz Template (Timetable, Course Master, Faculty Master, Instructions)
- *    with multi-faculty practicals, batch allocations, and elective groups.
- * 2. Legacy single-sheet Row-based timetables.
- * 3. Legacy Matrix grid (Day Order x Period 1..8) timetables.
+ * Centralized Parser & Validator for the 4-sheet Standard Timetable Excel format:
+ * Sheets: Timetable, Course Master, Faculty Master, Instructions.
  */
 export async function parseTimetableExcelFile(file: File): Promise<TimetableImportPreview> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
 
+  const warnings: string[] = [];
+  const errors: string[] = [];
+
   if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
     throw new Error('The uploaded workbook does not contain any readable sheets.');
   }
 
-  const warnings: string[] = [];
-  const errors: string[] = [];
+  const findSheetByName = (expectedName: string) =>
+    workbook.SheetNames.find((n) => n.trim().toLowerCase() === expectedName.toLowerCase());
 
-  // 1. Parse Course Master sheet if present
-  const courseMasterMap = new Map<string, ParsedCourseMasterItem>();
-  const courseSheetName = workbook.SheetNames.find((n) =>
-    /course\s*master|^courses$/i.test(n.trim())
-  );
-  if (courseSheetName) {
-    const courseRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-      workbook.Sheets[courseSheetName],
-      { defval: '' }
-    );
-    if (courseRows.length > 0) {
-      const cHeaders = Object.keys(courseRows[0] || {});
-      const codeCol = findHeader(cHeaders, /^course\s*code$|^code$/i);
-      const abbrCol = findHeader(cHeaders, /abbr|short/i);
-      const titleCol = findHeader(cHeaders, /title|name/i);
-      const typeCol = findHeader(cHeaders, /type/i);
+  const ttSheetName = findSheetByName(TIMETABLE_SHEET_NAMES.timetable);
+  const cmSheetName = findSheetByName(TIMETABLE_SHEET_NAMES.courseMaster);
+  const fmSheetName = findSheetByName(TIMETABLE_SHEET_NAMES.facultyMaster);
+  const instSheetName = findSheetByName(TIMETABLE_SHEET_NAMES.instructions);
 
-      courseRows.forEach((row) => {
-        const code = codeCol ? String(row[codeCol] || '').trim().toUpperCase() : '';
-        if (!code) return;
-        const abbr = abbrCol ? String(row[abbrCol] || '').trim() : '';
-        const title = titleCol ? String(row[titleCol] || '').trim() : '';
-        const courseType = normalizeStandardSessionType(typeCol ? row[typeCol] : 'Theory');
-        courseMasterMap.set(code, {
-          courseCode: code,
-          courseAbbreviation: abbr || code,
-          courseTitle: title || abbr || code,
-          courseType,
-        });
-      });
+  if (!ttSheetName) {
+    errors.push(`Missing required sheet "${TIMETABLE_SHEET_NAMES.timetable}". Use Download Sample Format for the exact 4-sheet template.`);
+  }
+  if (!cmSheetName) {
+    errors.push(`Missing required sheet "${TIMETABLE_SHEET_NAMES.courseMaster}".`);
+  }
+  if (!fmSheetName) {
+    errors.push(`Missing required sheet "${TIMETABLE_SHEET_NAMES.facultyMaster}".`);
+  }
+  if (!instSheetName) {
+    warnings.push(`Optional reference sheet "${TIMETABLE_SHEET_NAMES.instructions}" was not found in the workbook.`);
+  }
+
+  if (errors.length > 0) {
+    return {
+      fileName: file.name,
+      fileSize: file.size,
+      coursesCount: 0,
+      facultyCount: 0,
+      allocationCount: 0,
+      dayOrderCodes: [],
+      totalPeriodsPerDay: 5,
+      courseMaster: [],
+      facultyMaster: [],
+      subjects: [],
+      slots: [],
+      warnings,
+      errors,
+      isValid: false,
+    };
+  }
+
+  // Validate exact headers using centralized column definitions
+  const ttSheet = workbook.Sheets[ttSheetName!];
+  const cmSheet = workbook.Sheets[cmSheetName!];
+  const fmSheet = workbook.Sheets[fmSheetName!];
+
+  const ttHeaders = getHeaderMap(ttSheet);
+  const cmHeaders = getHeaderMap(cmSheet);
+  const fmHeaders = getHeaderMap(fmSheet);
+
+  TIMETABLE_COLUMNS.forEach((col) => {
+    if (!ttHeaders.some((h) => h.toLowerCase() === col.toLowerCase())) {
+      errors.push(`Sheet "${TIMETABLE_SHEET_NAMES.timetable}" is missing required column "${col}".`);
     }
-  }
-
-  // 2. Parse Faculty Master sheet if present
-  const facultyMasterMap = new Map<string, string>();
-  const facultySheetName = workbook.SheetNames.find((n) =>
-    /faculty\s*master|^faculty$/i.test(n.trim())
-  );
-  if (facultySheetName) {
-    const facultyRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-      workbook.Sheets[facultySheetName],
-      { defval: '' }
-    );
-    if (facultyRows.length > 0) {
-      const fHeaders = Object.keys(facultyRows[0] || {});
-      const initCol = findHeader(fHeaders, /initial|code|short/i);
-      const fullCol = findHeader(fHeaders, /full\s*name|name/i);
-
-      facultyRows.forEach((row) => {
-        const init = initCol ? String(row[initCol] || '').trim().toUpperCase() : '';
-        const full = fullCol ? String(row[fullCol] || '').trim() : '';
-        if (!init) return;
-        facultyMasterMap.set(init, full || init);
-      });
+  });
+  COURSE_MASTER_COLUMNS.forEach((col) => {
+    if (!cmHeaders.some((h) => h.toLowerCase() === col.toLowerCase())) {
+      errors.push(`Sheet "${TIMETABLE_SHEET_NAMES.courseMaster}" is missing required column "${col}".`);
     }
+  });
+  FACULTY_MASTER_COLUMNS.forEach((col) => {
+    if (!fmHeaders.some((h) => h.toLowerCase() === col.toLowerCase())) {
+      errors.push(`Sheet "${TIMETABLE_SHEET_NAMES.facultyMaster}" is missing required column "${col}".`);
+    }
+  });
+
+  if (errors.length > 0) {
+    return {
+      fileName: file.name,
+      fileSize: file.size,
+      coursesCount: 0,
+      facultyCount: 0,
+      allocationCount: 0,
+      dayOrderCodes: [],
+      totalPeriodsPerDay: 5,
+      courseMaster: [],
+      facultyMaster: [],
+      subjects: [],
+      slots: [],
+      warnings,
+      errors,
+      isValid: false,
+    };
   }
 
-  // 3. Locate main Timetable sheet
-  const timetableSheetName =
-    workbook.SheetNames.find((n) => /^timetable$/i.test(n.trim())) ||
-    workbook.SheetNames.find(
-      (n) =>
-        !/course\s*master|^courses$|faculty\s*master|^faculty$|instructions|help|readme/i.test(
-          n.trim()
-        )
-    ) ||
-    workbook.SheetNames[0];
+  // 1. Parse Course Master
+  const courseMaster: CourseMasterRecord[] = [];
+  const courseByCode = new Map<string, CourseMasterRecord>();
+  const cmRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(cmSheet, { defval: '' });
 
-  const worksheet = workbook.Sheets[timetableSheetName];
-  if (!worksheet) {
-    throw new Error('Could not locate a readable Timetable sheet in the workbook.');
+  cmRows.forEach((row, idx) => {
+    const abbr = String(row['Course Abbreviation'] || '').trim();
+    const code = String(row['Course Code'] || '').trim().toUpperCase();
+    const title = cleanExampleTag(String(row['Course Title'] || '').trim());
+    const rawType = String(row['Course Type'] || '').trim();
+    const notes = String(row['Notes'] || '').trim();
+
+    if (!abbr && !code && !title && !rawType && !notes) return;
+
+    if (!code) {
+      warnings.push(`Course Master Row ${idx + 2}: Skipped row without Course Code.`);
+      return;
+    }
+
+    const parsedType = parseSessionType(rawType) || 'Theory';
+    if (rawType && !parseSessionType(rawType)) {
+      warnings.push(`Course Master Row ${idx + 2}: Unknown Course Type "${rawType}", defaulted to Theory.`);
+    }
+
+    const record: CourseMasterRecord = {
+      courseAbbreviation: abbr || code,
+      courseCode: code,
+      courseTitle: title || abbr || code,
+      courseType: parsedType,
+      notes,
+    };
+
+    courseMaster.push(record);
+    courseByCode.set(code, record);
+  });
+
+  // 2. Parse Faculty Master
+  const facultyMaster: FacultyMasterRecord[] = [];
+  const facultyByInitial = new Map<string, string>();
+  const fmRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(fmSheet, { defval: '' });
+
+  fmRows.forEach((row, idx) => {
+    const initial = String(row['Faculty Initial'] || '').trim().toUpperCase();
+    const fullName = cleanExampleTag(String(row['Faculty Full Name'] || '').trim());
+    if (!initial && !fullName) return;
+
+    if (!initial) {
+      warnings.push(`Faculty Master Row ${idx + 2}: Missing Faculty Initial for "${fullName}".`);
+      return;
+    }
+
+    const record: FacultyMasterRecord = {
+      facultyInitial: initial,
+      facultyFullName: fullName || initial,
+    };
+    facultyMaster.push(record);
+    facultyByInitial.set(initial, record.facultyFullName);
+  });
+
+  // 3. Parse Timetable sheet
+  const ttRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ttSheet, { defval: '' });
+  if (ttRows.length === 0) {
+    errors.push(`The "${TIMETABLE_SHEET_NAMES.timetable}" sheet has no timetable rows.`);
   }
 
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, { defval: '' });
-  if (rows.length === 0) {
-    throw new Error(`The "${timetableSheetName}" sheet does not contain any timetable rows.`);
-  }
-
-  const headers = Object.keys(rows[0] || {});
-  const lowerHeaders = headers.map((h) => h.trim().toLowerCase());
-
-  const dayOrderCol = findHeader(headers, /day\s*order|dayorder|^day$|^order$/i);
-  const periodCol = findHeader(headers, /^period(\s*no|\s*number)?$|^p\.?no$/i);
-  const courseCodeCol = findHeader(headers, /^(course|sub(ject)?)\s*code$|^code$/i);
-  const matrixPeriodCols = headers.filter((h) => /^(period|p)\s*[-_:]?\s*[1-8]\b/i.test(h.trim()));
-
-  let formatDetected: TimetableImportPreview['formatDetected'] = 'row-based';
-  const rawAcademicYears = new Set<string>();
-  const rawSemesters = new Set<string>();
-  const rawClasses = new Set<string>();
+  const academicPeriods = new Set<string>();
+  const classCodes = new Set<string>();
+  const seenAllocationFingerprints = new Set<string>();
   let allocationCount = 0;
 
-  // Group allocations by `${dayOrderCode}::${periodNumber}` so multiple faculty/batches stay in one period session
   interface SessionBucket {
     dayOrderCode: string;
     periodNumber: number;
@@ -333,262 +375,160 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
   }
   const sessionBuckets = new Map<string, SessionBucket>();
 
-  const addAllocation = (
-    doCode: string,
-    pNum: number,
-    startTime: string,
-    endTime: string,
-    room: string,
-    allocation: PeriodAllocation
-  ) => {
+  ttRows.forEach((row, idx) => {
+    const rowNum = idx + 2;
+    const rawAcademicPeriod = String(row['Academic Period'] || '').trim();
+    const rawClass = String(row['Class'] || '').trim();
+    const rawDayOrder = row['Day Order'];
+    const rawPeriodNo = row['Period No.'];
+    const rawAbbr = String(row['Course Abbreviation'] || '').trim();
+    const rawCode = String(row['Course Code'] || '').trim().toUpperCase();
+    const rawTitle = cleanExampleTag(String(row['Course Title'] || '').trim());
+    const rawSessionType = String(row['Session Type'] || '').trim();
+    const rawBatchGroup = String(row['Batch / Group'] || '').trim();
+    const rawFacultyInitial = String(row['Faculty Initial'] || '').trim().toUpperCase();
+    const rawFacultyFullName = cleanExampleTag(String(row['Faculty Full Name'] || '').trim());
+    const rawNotes = String(row['Notes'] || '').trim();
+
+    // Skip blank trailing rows
+    if (
+      !rawAcademicPeriod &&
+      !rawClass &&
+      !rawDayOrder &&
+      !rawPeriodNo &&
+      !rawAbbr &&
+      !rawCode &&
+      !rawTitle &&
+      !rawSessionType &&
+      !rawBatchGroup &&
+      !rawFacultyInitial &&
+      !rawFacultyFullName &&
+      !rawNotes
+    ) {
+      return;
+    }
+
+    if (rawAcademicPeriod) academicPeriods.add(cleanExampleTag(rawAcademicPeriod));
+    if (rawClass) classCodes.add(rawClass);
+
+    const doCode = normalizeDayOrderCode(rawDayOrder);
+    const pNum = parseInt(String(rawPeriodNo || '').replace(/\D/g, ''), 10);
+
+    if (!rawAcademicPeriod) {
+      warnings.push(`Timetable Row ${rowNum}: Missing Academic Period.`);
+    }
+    if (!doCode) {
+      errors.push(`Timetable Row ${rowNum}: Missing or invalid Day Order ("${String(rawDayOrder)}").`);
+      return;
+    }
+    if (!pNum || pNum < 1 || pNum > 8) {
+      errors.push(`Timetable Row ${rowNum}: Invalid Period No. ("${String(rawPeriodNo)}"). Must be 1–8.`);
+      return;
+    }
+    if (!rawCode && !rawTitle) {
+      errors.push(`Timetable Row ${rowNum}: Both Course Code and Course Title are empty.`);
+      return;
+    }
+
+    const effectiveCode =
+      rawCode ||
+      rawAbbr.toUpperCase() ||
+      rawTitle.replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase();
+
+    const masterCourse = courseByCode.get(effectiveCode);
+    if (courseByCode.size > 0 && !masterCourse) {
+      warnings.push(`Timetable Row ${rowNum}: Course Code "${effectiveCode}" is not defined in Course Master.`);
+    }
+
+    const resolvedFacultyFromMaster = rawFacultyInitial
+      ? facultyByInitial.get(rawFacultyInitial)
+      : undefined;
+    if (facultyByInitial.size > 0 && rawFacultyInitial && !resolvedFacultyFromMaster) {
+      warnings.push(
+        `Timetable Row ${rowNum}: Faculty Initial "${rawFacultyInitial}" is not defined in Faculty Master.`
+      );
+    }
+
+    const parsedType = parseSessionType(rawSessionType);
+    if (rawSessionType && !parsedType) {
+      errors.push(
+        `Timetable Row ${rowNum}: Invalid Session Type "${rawSessionType}". Allowed: Theory, Practical, Elective.`
+      );
+      return;
+    }
+    const effectiveSessionType = parsedType || masterCourse?.courseType || 'Theory';
+
+    // Duplicate allocation row protection
+    const fingerprint = `${doCode}::${pNum}::${effectiveCode}::${rawFacultyInitial}::${rawBatchGroup.toUpperCase()}`;
+    if (seenAllocationFingerprints.has(fingerprint)) {
+      warnings.push(
+        `Timetable Row ${rowNum}: Duplicate allocation skipped (DO ${doCode}, P${pNum}, ${effectiveCode}, ${rawFacultyInitial || 'No Faculty'}, ${rawBatchGroup || 'All'}).`
+      );
+      return;
+    }
+    seenAllocationFingerprints.add(fingerprint);
+
+    const allocation: PeriodAllocation = {
+      academicPeriod: cleanExampleTag(rawAcademicPeriod),
+      classCode: rawClass || undefined,
+      courseAbbreviation: rawAbbr || masterCourse?.courseAbbreviation || effectiveCode,
+      courseCode: effectiveCode,
+      courseTitle: rawTitle || masterCourse?.courseTitle || rawAbbr || effectiveCode,
+      sessionType: effectiveSessionType,
+      batchGroup: rawBatchGroup || undefined,
+      facultyInitial: rawFacultyInitial || undefined,
+      facultyFullName: rawFacultyFullName || resolvedFacultyFromMaster || rawFacultyInitial || undefined,
+      notes: rawNotes || undefined,
+    };
+
     allocationCount += 1;
-    const key = `${doCode}::${pNum}`;
-    const existing = sessionBuckets.get(key);
-    if (!existing) {
-      sessionBuckets.set(key, {
+    const defaultTime = DEFAULT_PERIOD_TIMES[pNum - 1] || DEFAULT_PERIOD_TIMES[0];
+    const fallbackRoom = effectiveSessionType === 'Practical' ? 'Lab-1' : 'LH-302';
+    const room = extractRoomFromNotes(rawNotes, fallbackRoom);
+
+    const bucketKey = `${doCode}::${pNum}`;
+    const existingBucket = sessionBuckets.get(bucketKey);
+    if (!existingBucket) {
+      sessionBuckets.set(bucketKey, {
         dayOrderCode: doCode,
         periodNumber: pNum,
-        startTime,
-        endTime,
+        startTime: defaultTime.startTime,
+        endTime: defaultTime.endTime,
         room,
         allocations: [allocation],
       });
     } else {
-      existing.allocations.push(allocation);
-      if (room && room !== 'LH-302' && existing.room === 'LH-302') {
-        existing.room = room;
+      existingBucket.allocations.push(allocation);
+      if (room !== fallbackRoom && existingBucket.room === fallbackRoom) {
+        existingBucket.room = room;
       }
     }
-  };
+  });
 
-  if (dayOrderCol && periodCol && courseCodeCol) {
-    // Universal Multi-Sheet / Structured Template Format
-    formatDetected = 'universal-multi-sheet';
-    const ayCol = findHeader(headers, /academic\s*year|^ay$/i);
-    const semCol = findHeader(headers, /^semester$|^term$/i);
-    const classCol = findHeader(headers, /^class(\s*code)?$|^section$/i);
-    const facultyCol = findHeader(headers, /faculty(\s*initial|\s*name)?|staff/i);
-    const sessionTypeCol = findHeader(headers, /session\s*type|^type$/i);
-    const batchCol = findHeader(headers, /^batch$/i);
-    const electiveCol = findHeader(headers, /elective(\s*group)?/i);
-    const roomCol = findHeader(headers, /room|venue|hall|lab/i);
-    const startCol = findHeader(headers, /start/i);
-    const endCol = findHeader(headers, /end/i);
-    const courseTitleCol = findHeader(headers, /(course|sub(ject)?)\s*(title|name)/i);
-
-    rows.forEach((row, idx) => {
-      const rowNum = idx + 2;
-      const ayVal = ayCol ? String(row[ayCol] || '').trim() : '';
-      const semVal = semCol ? String(row[semCol] || '').trim() : '';
-      const classVal = classCol ? String(row[classCol] || '').trim() : '';
-      const rawDo = row[dayOrderCol];
-      const rawPeriod = row[periodCol];
-      const rawCourse = String(row[courseCodeCol] || '').trim().toUpperCase();
-      const rawFac = facultyCol ? String(row[facultyCol] || '').trim() : '';
-      const rawSessionType = sessionTypeCol ? String(row[sessionTypeCol] || '').trim() : '';
-      const rawBatch = batchCol ? String(row[batchCol] || '').trim() : '';
-      const rawElective = electiveCol ? String(row[electiveCol] || '').trim() : '';
-
-      // Skip completely empty trailing rows
-      if (!ayVal && !semVal && !rawDo && !rawPeriod && !rawCourse && !rawFac) {
-        return;
-      }
-
-      if (ayVal) rawAcademicYears.add(ayVal);
-      if (semVal) rawSemesters.add(semVal);
-      if (classVal) rawClasses.add(classVal);
-
-      const doCode = normalizeDayOrderCode(rawDo);
-      const pNum = parseInt(String(rawPeriod || '').replace(/\D/g, ''), 10);
-
-      if (!doCode) {
-        errors.push(`Row ${rowNum}: Missing or invalid Day Order ("${String(rawDo)}").`);
-        return;
-      }
-      if (!pNum || pNum < 1 || pNum > 8) {
-        errors.push(`Row ${rowNum}: Invalid Period number ("${String(rawPeriod)}").`);
-        return;
-      }
-      if (!rawCourse) {
-        // Blank Course Code row acts as unassigned/free period without error
-        return;
-      }
-
-      const masterCourse = courseMasterMap.get(rawCourse);
-      if (courseMasterMap.size > 0 && !masterCourse) {
-        warnings.push(
-          `Row ${rowNum}: Course Code "${rawCourse}" is not listed in Course Master.`
-        );
-      }
-
-      const facKey = rawFac.toUpperCase();
-      const resolvedFacultyName =
-        (facKey && facultyMasterMap.get(facKey)) || rawFac;
-      if (facultyMasterMap.size > 0 && facKey && !facultyMasterMap.has(facKey)) {
-        warnings.push(
-          `Row ${rowNum}: Faculty Initial "${rawFac}" is not listed in Faculty Master.`
-        );
-      }
-
-      const sessionTypeLabel = rawSessionType
-        ? normalizeStandardSessionType(rawSessionType)
-        : masterCourse?.courseType || 'Theory';
-
-      const inlineTitle = courseTitleCol ? String(row[courseTitleCol] || '').trim() : '';
-      const defaultTime = DEFAULT_PERIOD_TIMES[pNum - 1] || DEFAULT_PERIOD_TIMES[0];
-      const defaultRoom = sessionTypeLabel === 'Practical' ? 'MCA Lab' : 'LH-302';
-
-      addAllocation(
-        doCode,
-        pNum,
-        (startCol && String(row[startCol] || '').trim()) || defaultTime.startTime,
-        (endCol && String(row[endCol] || '').trim()) || defaultTime.endTime,
-        (roomCol && String(row[roomCol] || '').trim()) || defaultRoom,
-        {
-          courseCode: rawCourse,
-          courseAbbreviation: masterCourse?.courseAbbreviation || rawCourse,
-          courseTitle: masterCourse?.courseTitle || inlineTitle || rawCourse,
-          sessionType: sessionTypeLabel,
-          facultyInitial: rawFac ? facKey : undefined,
-          facultyFullName: resolvedFacultyName || undefined,
-          batch: rawBatch || undefined,
-          electiveGroup: rawElective || undefined,
-          room: (roomCol && String(row[roomCol] || '').trim()) || defaultRoom,
-        }
-      );
-    });
-  } else if (periodCol && dayOrderCol) {
-    // Legacy Format B: Structured row-wise timetable
-    formatDetected = 'row-based';
-    const startCol = findHeader(headers, /start/i);
-    const endCol = findHeader(headers, /end/i);
-    const codeCol = findHeader(headers, /sub(ject)?\s*code|^code$/i);
-    const nameCol = findHeader(headers, /sub(ject)?\s*name|^subject$|^course$/i);
-    const typeCol = findHeader(headers, /type|session/i);
-    const facultyCol = findHeader(headers, /faculty|teacher|staff/i);
-    const roomCol = findHeader(headers, /room|venue|hall|lab/i);
-
-    rows.forEach((row, idx) => {
-      const doCode = normalizeDayOrderCode(row[dayOrderCol]);
-      const pNum = parseInt(String(row[periodCol] || '').replace(/\D/g, ''), 10);
-      if (!doCode || !pNum || pNum < 1 || pNum > 8) {
-        warnings.push(`Row ${idx + 2}: Skipped invalid Day Order or Period number.`);
-        return;
-      }
-
-      const defaultTime = DEFAULT_PERIOD_TIMES[pNum - 1] || DEFAULT_PERIOD_TIMES[0];
-      const rawName = nameCol ? String(row[nameCol] || '').trim() : '';
-      const rawCode = codeCol ? String(row[codeCol] || '').trim().toUpperCase() : '';
-      if (!rawName && !rawCode) return;
-
-      const subjectName = rawName || rawCode;
-      const subjectCode =
-        rawCode ||
-        subjectName
-          .replace(/[^A-Za-z0-9\s]/g, '')
-          .split(/\s+/)
-          .map((w) => w[0])
-          .join('')
-          .slice(0, 6)
-          .toUpperCase();
-
-      const legacyType = typeCol ? normalizeStandardSessionType(row[typeCol]) : 'Theory';
-      const fac = facultyCol ? String(row[facultyCol] || '').trim() : '';
-      const room = (roomCol && String(row[roomCol] || '').trim()) || 'LH-302';
-
-      addAllocation(
-        doCode,
-        pNum,
-        (startCol && String(row[startCol] || '').trim()) || defaultTime.startTime,
-        (endCol && String(row[endCol] || '').trim()) || defaultTime.endTime,
-        room,
-        {
-          courseCode: subjectCode,
-          courseAbbreviation: subjectCode,
-          courseTitle: subjectName,
-          sessionType: legacyType,
-          facultyFullName: fac || undefined,
-          room,
-        }
-      );
-    });
-  } else if (dayOrderCol && matrixPeriodCols.length > 0) {
-    // Legacy Format A: Matrix grid (Day Orders A-F as rows, Period 1..N as columns)
-    formatDetected = 'matrix';
-    rows.forEach((row, idx) => {
-      const doCode = normalizeDayOrderCode(row[dayOrderCol]);
-      if (!doCode) {
-        warnings.push(`Row ${idx + 2}: Could not identify a Day Order code (A–F).`);
-        return;
-      }
-
-      matrixPeriodCols.forEach((colKey) => {
-        const pMatch = colKey.match(/([1-8])/);
-        if (!pMatch) return;
-        const pNum = parseInt(pMatch[1], 10);
-        const rawCell = String(row[colKey] || '').trim();
-        if (!rawCell || rawCell === '-' || /^free$/i.test(rawCell)) return;
-
-        const defaultTime = DEFAULT_PERIOD_TIMES[pNum - 1] || DEFAULT_PERIOD_TIMES[0];
-        const parsed = parseCellSubjectString(rawCell);
-
-        addAllocation(
-          doCode,
-          pNum,
-          defaultTime.startTime,
-          defaultTime.endTime,
-          parsed.room,
-          {
-            courseCode: parsed.subjectCode,
-            courseAbbreviation: parsed.subjectCode,
-            courseTitle: parsed.subjectName,
-            sessionType:
-              parsed.sessionType === 'Lab'
-                ? 'Practical'
-                : 'Theory',
-            room: parsed.room,
-          }
-        );
-      });
-    });
-  } else {
-    errors.push(
-      `Unrecognized Excel columns (${lowerHeaders.join(', ')}). Please use the Standard Universal Timetable Template (sheets: Timetable, Course Master, Faculty Master).`
-    );
-  }
-
-  if (rawAcademicYears.size > 1) {
+  if (academicPeriods.size > 1) {
     warnings.push(
-      `Multiple Academic Years found (${Array.from(rawAcademicYears).join(', ')}). Using "${Array.from(rawAcademicYears)[0]}".`
+      `Multiple Academic Period labels detected (${Array.from(academicPeriods).join(', ')}). Using "${Array.from(academicPeriods)[0]}".`
     );
   }
 
-  // Convert grouped sessionBuckets into ParsedTimetableSlot sessions
+  // Group allocations into period sessions
   const slots: ParsedTimetableSlot[] = [];
   sessionBuckets.forEach((bucket) => {
     const uniqueCourses = Array.from(
       new Map(bucket.allocations.map((a) => [a.courseCode, a])).values()
     );
-    const hasPractical = bucket.allocations.some((a) =>
-      String(a.sessionType).toLowerCase().includes('pract') ||
-      String(a.sessionType).toLowerCase().includes('lab')
-    );
-    const electiveGroups = Array.from(
-      new Set(bucket.allocations.map((a) => a.electiveGroup).filter(Boolean))
-    );
+    const hasPractical = bucket.allocations.some((a) => a.sessionType === 'Practical');
+    const primary = uniqueCourses[0];
 
-    const primaryCourse = uniqueCourses[0];
     const combinedCode =
       uniqueCourses.length > 1
         ? uniqueCourses.map((c) => c.courseAbbreviation || c.courseCode).join(' / ')
-        : primaryCourse.courseCode;
+        : primary.courseCode;
 
     const combinedTitle =
       uniqueCourses.length > 1
-        ? electiveGroups.length > 0
-          ? `${electiveGroups.join(' / ')}: ${uniqueCourses.map((c) => c.courseTitle).join(' | ')}`
-          : uniqueCourses.map((c) => c.courseTitle).join(' / ')
-        : primaryCourse.courseTitle;
+        ? uniqueCourses.map((c) => c.courseTitle).join(' / ')
+        : primary.courseTitle;
 
     const facultyLabels = Array.from(
       new Set(bucket.allocations.map(formatFacultyAssignment).filter(Boolean))
@@ -600,11 +540,9 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
       startTime: bucket.startTime,
       endTime: bucket.endTime,
       subjectCode: combinedCode,
-      primaryCourseCode: primaryCourse.courseCode,
+      primaryCourseCode: primary.courseCode,
       subjectName: combinedTitle,
-      sessionType: hasPractical
-        ? 'Lab'
-        : mapToSubjectSessionType(String(primaryCourse.sessionType)),
+      sessionType: hasPractical ? 'Lab' : toSubjectSessionType(primary.sessionType),
       facultyName: facultyLabels.join(', '),
       room: bucket.room,
       allocations: bucket.allocations,
@@ -617,46 +555,42 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
       : a.periodNumber - b.periodNumber
   );
 
-  // Build unique Subject Master records from Course Master + Timetable allocations
+  // Build deduplicated Subject Master records for Supabase persistence
   const subjectMap = new Map<string, ParsedTimetableSubject>();
+  const facultyByCourse = new Map<string, Set<string>>();
 
-  // First preserve faculty assignments aggregated per course
-  const courseFacultyMap = new Map<string, Set<string>>();
   slots.forEach((slot) => {
     slot.allocations.forEach((alloc) => {
       const fName = alloc.facultyFullName || alloc.facultyInitial;
       if (!fName) return;
-      if (!courseFacultyMap.has(alloc.courseCode)) {
-        courseFacultyMap.set(alloc.courseCode, new Set());
+      if (!facultyByCourse.has(alloc.courseCode)) {
+        facultyByCourse.set(alloc.courseCode, new Set());
       }
-      courseFacultyMap.get(alloc.courseCode)!.add(fName);
+      facultyByCourse.get(alloc.courseCode)!.add(fName);
     });
   });
 
-  // Include courses referenced in Timetable (plus any additional courses in Course Master)
   slots.forEach((slot) => {
     slot.allocations.forEach((alloc) => {
       if (!subjectMap.has(alloc.courseCode)) {
-        const faculties = Array.from(courseFacultyMap.get(alloc.courseCode) || []);
         subjectMap.set(alloc.courseCode, {
           code: alloc.courseCode,
           name: alloc.courseTitle,
-          sessionType: mapToSubjectSessionType(String(alloc.sessionType)),
-          facultyName: faculties.join(', '),
+          sessionType: toSubjectSessionType(alloc.sessionType),
+          facultyName: Array.from(facultyByCourse.get(alloc.courseCode) || []).join(', '),
           color: SUBJECT_COLORS[subjectMap.size % SUBJECT_COLORS.length],
         });
       }
     });
   });
 
-  courseMasterMap.forEach((cm) => {
+  courseMaster.forEach((cm) => {
     if (!subjectMap.has(cm.courseCode)) {
-      const faculties = Array.from(courseFacultyMap.get(cm.courseCode) || []);
       subjectMap.set(cm.courseCode, {
         code: cm.courseCode,
         name: cm.courseTitle,
-        sessionType: mapToSubjectSessionType(cm.courseType),
-        facultyName: faculties.join(', '),
+        sessionType: toSubjectSessionType(cm.courseType),
+        facultyName: Array.from(facultyByCourse.get(cm.courseCode) || []).join(', '),
         color: SUBJECT_COLORS[subjectMap.size % SUBJECT_COLORS.length],
       });
     }
@@ -664,38 +598,37 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
 
   const seenDos = Array.from(new Set(slots.map((s) => s.dayOrderCode)));
   const dayOrderCodes =
-    seenDos.length > 0
-      ? seenDos.sort((a, b) => a.localeCompare(b))
-      : ['A', 'B', 'C', 'D', 'E', 'F'];
+    seenDos.length > 0 ? seenDos.sort((a, b) => a.localeCompare(b)) : ['A', 'B', 'C', 'D', 'E', 'F'];
 
   const maxPeriod = slots.reduce((max, s) => Math.max(max, s.periodNumber), 0);
   const totalPeriodsPerDay = Math.min(Math.max(maxPeriod || 5, 4), 8);
 
   if (slots.length === 0 && errors.length === 0) {
-    errors.push('No valid timetable allocations were found in the uploaded Excel file.');
+    errors.push('No valid timetable allocations were found in the Timetable sheet.');
   }
 
-  const detectedAcademicYear = Array.from(rawAcademicYears)[0];
-  const detectedSemester = Array.from(rawSemesters)[0];
-  const detectedClassCode = Array.from(rawClasses)[0];
-  const inferredDates = inferTermDates(detectedSemester, detectedAcademicYear);
+  const detectedAcademicPeriod = Array.from(academicPeriods)[0];
+  const detectedClassCode = Array.from(classCodes)[0];
+  const inferred = inferMetadataFromAcademicPeriod(detectedAcademicPeriod);
 
   return {
     fileName: file.name,
     fileSize: file.size,
-    formatDetected,
-    detectedAcademicYear,
-    detectedSemester,
+    detectedAcademicPeriod,
+    detectedAcademicYear: inferred.academicYear,
+    detectedSemester: inferred.semesterName,
     detectedClassCode,
-    detectedStartDate: inferredDates.startDate,
-    detectedEndDate: inferredDates.endDate,
+    detectedStartDate: inferred.startDate,
+    detectedEndDate: inferred.endDate,
     coursesCount: subjectMap.size,
-    facultyCount: facultyMasterMap.size || new Set(
-      slots.flatMap((s) => s.allocations.map((a) => a.facultyInitial || a.facultyFullName).filter(Boolean))
-    ).size,
+    facultyCount:
+      facultyMaster.length ||
+      new Set(slots.flatMap((s) => s.allocations.map((a) => a.facultyInitial || a.facultyFullName).filter(Boolean))).size,
     allocationCount,
     dayOrderCodes,
     totalPeriodsPerDay,
+    courseMaster,
+    facultyMaster,
     subjects: Array.from(subjectMap.values()),
     slots,
     warnings,
@@ -705,8 +638,8 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
 }
 
 /**
- * Downloads the universal 4-sheet Excel timetable template with dynamic dropdowns
+ * Downloads the centralized Sample Format Excel workbook (Timetable, Course Master, Faculty Master, Instructions).
  */
 export async function downloadTimetableTemplate(): Promise<void> {
-  await downloadUniversalTimetableTemplate();
+  await downloadTimetableSampleFormat();
 }

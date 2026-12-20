@@ -45,8 +45,8 @@ function formatFacultyFromAllocations(allocations?: PeriodAllocation[]): string 
         .map((a) => {
           const name = a.facultyFullName || a.facultyInitial || '';
           const tags: string[] = [];
-          if (a.batch) tags.push(a.batch);
-          if (a.electiveGroup) tags.push(a.courseAbbreviation || a.courseCode);
+          if (a.batchGroup) tags.push(a.batchGroup);
+          if (a.sessionType === 'Elective') tags.push(a.courseAbbreviation || a.courseCode);
           if (!name && tags.length === 0) return '';
           if (!name) return tags.join(' • ');
           return tags.length > 0 ? `${name} (${tags.join(', ')})` : name;
@@ -777,18 +777,13 @@ export const timetableService = {
             const uniqueCourses = allocations
               ? Array.from(new Map(allocations.map((a) => [a.courseCode, a])).values())
               : [];
-            const electiveGroups = allocations
-              ? Array.from(new Set(allocations.map((a) => a.electiveGroup).filter(Boolean)))
-              : [];
             const combinedCode =
               uniqueCourses.length > 1
                 ? uniqueCourses.map((c) => c.courseAbbreviation || c.courseCode).join(' / ')
                 : d.subject?.code || uniqueCourses[0]?.courseCode || '';
             const combinedName =
               uniqueCourses.length > 1
-                ? electiveGroups.length > 0
-                  ? `${electiveGroups.join(' / ')}: ${uniqueCourses.map((c) => c.courseTitle).join(' | ')}`
-                  : uniqueCourses.map((c) => c.courseTitle).join(' / ')
+                ? uniqueCourses.map((c) => c.courseTitle).join(' / ')
                 : d.subject?.name || uniqueCourses[0]?.courseTitle || '';
 
             const allocFaculty = formatFacultyFromAllocations(allocations);

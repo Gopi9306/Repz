@@ -1,6 +1,57 @@
 import type ExcelJS from 'exceljs';
+import type { DayOrder, PeriodSlot, Semester, Subject } from '../types';
 
-export const UNIVERSAL_TIMETABLE_TEMPLATE_FILENAME = 'Repz_I_MCA_Timetable_Import_Template.xlsx';
+export const TIMETABLE_WORKBOOK_FILENAME = 'Repz_Timetable_Sample_Format.xlsx';
+
+/**
+ * Single Centralized Excel Template Definition
+ * Shared across Sample Format generation, Upload parsing, Validation, and Export.
+ */
+export const TIMETABLE_SHEET_NAMES = {
+  timetable: 'Timetable',
+  courseMaster: 'Course Master',
+  facultyMaster: 'Faculty Master',
+  instructions: 'Instructions',
+} as const;
+
+export const TIMETABLE_COLUMNS = [
+  'Academic Period',
+  'Class',
+  'Day Order',
+  'Period No.',
+  'Course Abbreviation',
+  'Course Code',
+  'Course Title',
+  'Session Type',
+  'Batch / Group',
+  'Faculty Initial',
+  'Faculty Full Name',
+  'Notes',
+] as const;
+
+export const COURSE_MASTER_COLUMNS = [
+  'Course Abbreviation',
+  'Course Code',
+  'Course Title',
+  'Course Type',
+  'Notes',
+] as const;
+
+export const FACULTY_MASTER_COLUMNS = [
+  'Faculty Initial',
+  'Faculty Full Name',
+] as const;
+
+export const INSTRUCTIONS_COLUMNS = [
+  'Section / Column',
+  'Required',
+  'How to Fill & Practical Allocation Rules',
+  'Example',
+] as const;
+
+export const ALLOWED_DAY_ORDERS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+export const ALLOWED_PERIODS = ['1', '2', '3', '4', '5'] as const;
+export const ALLOWED_SESSION_TYPES = ['Theory', 'Practical', 'Elective'] as const;
 
 const MAX_DATA_ROW = 1000;
 
@@ -33,193 +84,150 @@ function applyRangeValidation(
   sqref: string,
   validation: ExcelJS.DataValidation
 ) {
-  // ExcelJS exposes internal dataValidations map by range ref
   (ws as unknown as { dataValidations: { add: (ref: string, val: ExcelJS.DataValidation) => void } })
     .dataValidations.add(sqref, validation);
 }
 
-/**
- * Builds a clean, reusable, universal 4-sheet Excel Timetable workbook
- * with zero hardcoded semester data and dynamic cross-sheet dropdowns.
- */
-export async function buildUniversalTimetableWorkbook(): Promise<ExcelJS.Workbook> {
-  const ExcelJSModule = await import('exceljs');
-  const Excel = ExcelJSModule.default || ExcelJSModule;
+function createBaseFourSheets(Excel: typeof ExcelJS) {
   const wb = new Excel.Workbook();
-
   wb.creator = 'Repz Timetable System';
   wb.created = new Date();
   wb.modified = new Date();
 
-  // =========================================================================
-  // SHEET 1: Timetable (Blank Reusable Data Entry Sheet — Zero Merged Cells)
-  // =========================================================================
-  const wsTimetable = wb.addWorksheet('Timetable', {
+  // Sheet 1: Timetable (exact 12 columns)
+  const wsTimetable = wb.addWorksheet(TIMETABLE_SHEET_NAMES.timetable, {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
-
-  wsTimetable.columns = [
-    { header: 'Academic Year', key: 'academicYear', width: 16 },
-    { header: 'Semester', key: 'semester', width: 26 },
-    { header: 'Class', key: 'classCode', width: 14 },
-    { header: 'Day Order', key: 'dayOrder', width: 12 },
-    { header: 'Period', key: 'period', width: 10 },
-    { header: 'Course Code', key: 'courseCode', width: 16 },
-    { header: 'Faculty Initial', key: 'facultyInitial', width: 16 },
-    { header: 'Session Type', key: 'sessionType', width: 15 },
-    { header: 'Batch', key: 'batch', width: 14 },
-    { header: 'Elective Group', key: 'electiveGroup', width: 16 },
-  ];
+  const ttWidths = [28, 14, 12, 12, 20, 15, 36, 15, 16, 15, 26, 36];
+  wsTimetable.columns = TIMETABLE_COLUMNS.map((header, i) => ({
+    header,
+    key: `col_${i}`,
+    width: ttWidths[i] || 18,
+  }));
   styleHeaderRow(wsTimetable.getRow(1), '0878D1');
-  wsTimetable.autoFilter = 'A1:J1';
+  wsTimetable.autoFilter = 'A1:L1';
 
-  // Dropdown validations spanning rows 2..1000 so new records never hit hard limits
+  // Dropdown validations on Sheet 1
+  applyRangeValidation(wsTimetable, `C2:C${MAX_DATA_ROW}`, {
+    type: 'list',
+    allowBlank: true,
+    formulae: [`"${ALLOWED_DAY_ORDERS.join(',')}"`],
+    showErrorMessage: true,
+    errorStyle: 'warning',
+    errorTitle: 'Day Order',
+    error: 'Select A–F or enter custom day order code.',
+  });
+
   applyRangeValidation(wsTimetable, `D2:D${MAX_DATA_ROW}`, {
     type: 'list',
     allowBlank: true,
-    formulae: ['"A,B,C,D,E,F"'],
-    showInputMessage: true,
-    promptTitle: 'Day Order',
-    prompt: 'Select A–F or enter custom day-order pattern code.',
+    formulae: [`"${ALLOWED_PERIODS.join(',')}"`],
     showErrorMessage: true,
     errorStyle: 'warning',
-    errorTitle: 'Day Order Check',
-    error: 'Standard Day Orders are A–F. Confirm if using a custom pattern.',
-  });
-
-  applyRangeValidation(wsTimetable, `E2:E${MAX_DATA_ROW}`, {
-    type: 'list',
-    allowBlank: true,
-    formulae: ['"1,2,3,4,5"'],
-    showInputMessage: true,
-    promptTitle: 'Period',
-    prompt: 'Select Period 1–5 (or enter 6–8 if applicable).',
-    showErrorMessage: true,
-    errorStyle: 'warning',
-    errorTitle: 'Period Check',
-    error: 'Standard periods are 1–5. Confirm if entering an extra period.',
+    errorTitle: 'Period No.',
+    error: 'Select Period 1–5 (or enter 6–8 if used).',
   });
 
   applyRangeValidation(wsTimetable, `F2:F${MAX_DATA_ROW}`, {
     type: 'list',
     allowBlank: true,
-    formulae: [`'Course Master'!$A$2:$A$${MAX_DATA_ROW}`],
-    showInputMessage: true,
-    promptTitle: 'Course Code',
-    prompt: 'Select a Course Code defined in the Course Master sheet.',
+    formulae: [`'${TIMETABLE_SHEET_NAMES.courseMaster}'!$B$2:$B$${MAX_DATA_ROW}`],
     showErrorMessage: true,
     errorStyle: 'warning',
-    errorTitle: 'Course Master Reference',
-    error: 'Course Code should exist on the Course Master sheet.',
-  });
-
-  applyRangeValidation(wsTimetable, `G2:G${MAX_DATA_ROW}`, {
-    type: 'list',
-    allowBlank: true,
-    formulae: [`'Faculty Master'!$A$2:$A$${MAX_DATA_ROW}`],
-    showInputMessage: true,
-    promptTitle: 'Faculty Initial',
-    prompt: 'Select a Faculty Initial defined in the Faculty Master sheet.',
-    showErrorMessage: true,
-    errorStyle: 'warning',
-    errorTitle: 'Faculty Master Reference',
-    error: 'Faculty Initial should exist on the Faculty Master sheet.',
+    errorTitle: 'Course Code',
+    error: 'Select a Course Code listed in Course Master.',
   });
 
   applyRangeValidation(wsTimetable, `H2:H${MAX_DATA_ROW}`, {
     type: 'list',
     allowBlank: true,
-    formulae: ['"Theory,Practical,Elective"'],
-    showInputMessage: true,
-    promptTitle: 'Session Type',
-    prompt: 'Select Theory, Practical, or Elective.',
+    formulae: [`"${ALLOWED_SESSION_TYPES.join(',')}"`],
     showErrorMessage: true,
     errorStyle: 'stop',
     errorTitle: 'Invalid Session Type',
-    error: 'Please select Theory, Practical, or Elective from the dropdown.',
+    error: 'Session Type must be Theory, Practical, or Elective.',
   });
 
-  // =========================================================================
-  // SHEET 2: Course Master (Blank Reusable Master Sheet — Zero Merged Cells)
-  // =========================================================================
-  const wsCourses = wb.addWorksheet('Course Master', {
+  applyRangeValidation(wsTimetable, `J2:J${MAX_DATA_ROW}`, {
+    type: 'list',
+    allowBlank: true,
+    formulae: [`'${TIMETABLE_SHEET_NAMES.facultyMaster}'!$A$2:$A$${MAX_DATA_ROW}`],
+    showErrorMessage: true,
+    errorStyle: 'warning',
+    errorTitle: 'Faculty Initial',
+    error: 'Select a Faculty Initial listed in Faculty Master.',
+  });
+
+  // Sheet 2: Course Master (exact 5 columns)
+  const wsCourses = wb.addWorksheet(TIMETABLE_SHEET_NAMES.courseMaster, {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
-
-  wsCourses.columns = [
-    { header: 'Course Code', key: 'courseCode', width: 18 },
-    { header: 'Course Abbreviation', key: 'courseAbbreviation', width: 22 },
-    { header: 'Course Title', key: 'courseTitle', width: 44 },
-    { header: 'Course Type', key: 'courseType', width: 16 },
-  ];
+  const cmWidths = [22, 16, 40, 15, 34];
+  wsCourses.columns = COURSE_MASTER_COLUMNS.map((header, i) => ({
+    header,
+    key: `cm_${i}`,
+    width: cmWidths[i] || 18,
+  }));
   styleHeaderRow(wsCourses.getRow(1), '005A9E');
-  wsCourses.autoFilter = 'A1:D1';
+  wsCourses.autoFilter = 'A1:E1';
 
   applyRangeValidation(wsCourses, `D2:D${MAX_DATA_ROW}`, {
     type: 'list',
     allowBlank: true,
-    formulae: ['"Theory,Practical,Elective"'],
+    formulae: [`"${ALLOWED_SESSION_TYPES.join(',')}"`],
     showErrorMessage: true,
     errorStyle: 'stop',
     errorTitle: 'Invalid Course Type',
-    error: 'Select Theory, Practical, or Elective.',
+    error: 'Course Type must be Theory, Practical, or Elective.',
   });
 
-  // =========================================================================
-  // SHEET 3: Faculty Master (Blank Reusable Master Sheet — Zero Merged Cells)
-  // =========================================================================
-  const wsFaculty = wb.addWorksheet('Faculty Master', {
+  // Sheet 3: Faculty Master (exact 2 columns)
+  const wsFaculty = wb.addWorksheet(TIMETABLE_SHEET_NAMES.facultyMaster, {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
-
-  wsFaculty.columns = [
-    { header: 'Faculty Initial', key: 'facultyInitial', width: 18 },
-    { header: 'Faculty Full Name', key: 'facultyFullName', width: 40 },
-  ];
+  wsFaculty.columns = FACULTY_MASTER_COLUMNS.map((header, i) => ({
+    header,
+    key: `fm_${i}`,
+    width: i === 0 ? 18 : 38,
+  }));
   styleHeaderRow(wsFaculty.getRow(1), '005A9E');
   wsFaculty.autoFilter = 'A1:B1';
 
-  // =========================================================================
-  // SHEET 4: Instructions (How to fill columns + Generic Examples)
-  // =========================================================================
-  const wsHelp = wb.addWorksheet('Instructions', {
+  // Sheet 4: Instructions
+  const wsHelp = wb.addWorksheet(TIMETABLE_SHEET_NAMES.instructions, {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
-
-  wsHelp.columns = [
-    { header: 'Sheet / Column', key: 'field', width: 28 },
-    { header: 'Required', key: 'required', width: 12 },
-    { header: 'Description & Rules', key: 'description', width: 62 },
-    { header: 'Example Value', key: 'example', width: 32 },
-  ];
+  wsHelp.columns = INSTRUCTIONS_COLUMNS.map((header, i) => ({
+    header,
+    key: `help_${i}`,
+    width: [30, 12, 64, 34][i] || 20,
+  }));
   styleHeaderRow(wsHelp.getRow(1), '0F172A');
 
   const instructionRows = [
-    ['SETUP ORDER', 'Info', '1) Fill Faculty Master -> 2) Fill Course Master -> 3) Fill Timetable rows. Dropdowns update automatically as you add rows up to row 1000.', '—'],
-    ['DATA INTEGRITY', 'Rule', 'Do NOT merge cells in Timetable, Course Master, or Faculty Master sheets. Each row in Timetable represents one faculty allocation for one period.', '—'],
-    ['Course Master -> Course Code', 'Yes', 'Unique course identifier used in Timetable dropdowns.', '24MCA101'],
-    ['Course Master -> Course Abbreviation', 'Optional', 'Short code/abbreviation shown in compact period pills.', 'ADS'],
-    ['Course Master -> Course Title', 'Yes', 'Full official subject title.', 'Advanced Data Structures'],
-    ['Course Master -> Course Type', 'Yes', 'Choose Theory, Practical, or Elective from the dropdown.', 'Theory'],
-    ['Faculty Master -> Faculty Initial', 'Yes', 'Short unique initial used in Timetable dropdowns.', 'RK'],
-    ['Faculty Master -> Faculty Full Name', 'Yes', 'Full name of the faculty member.', 'Dr. R. Karthik'],
-    ['Timetable -> Academic Year', 'Yes', 'Academic year span for this timetable.', '2026-2027'],
-    ['Timetable -> Semester', 'Yes', 'Semester name or term duration.', 'Semester I (Nov 2026 - Apr 2027)'],
-    ['Timetable -> Class', 'Yes', 'Class or section code.', 'I MCA'],
-    ['Timetable -> Day Order', 'Yes', 'Select Day Order A–F from dropdown (supports custom day orders too).', 'A'],
-    ['Timetable -> Period', 'Yes', 'Select Period 1–5 from dropdown (or 6–8 if applicable).', '1'],
-    ['Timetable -> Course Code', 'Yes', 'Select from Course Master dropdown.', '24MCA101'],
-    ['Timetable -> Faculty Initial', 'Yes', 'Select from Faculty Master dropdown.', 'RK'],
-    ['Timetable -> Session Type', 'Yes', 'Select Theory, Practical, or Elective.', 'Theory'],
-    ['Timetable -> Batch', 'Optional', 'For Practical splits (e.g. Batch 1, Batch 2), add one row per faculty/batch with the SAME Day Order and Period. Repz keeps them in one session.', 'Batch 1'],
-    ['Timetable -> Elective Group', 'Optional', 'For parallel Elective courses in the same period, add one row per elective option with its group name.', 'Elective-1'],
-    ['MULTI-FACULTY PRACTICALS', 'Example', 'Day Order B, Period 4, 24MCA106L: Row 1 has Faculty AA (Batch 1), Row 2 has Faculty BB (Batch 2). Both rows appear under one Period 4 session in Repz.', '2 rows for same (DO, Period)'],
+    ['SAMPLE FORMAT NOTICE', 'Info', 'The rows included in Timetable, Course Master, and Faculty Master are clearly marked as [EXAMPLE] rows. Edit or replace them with your actual semester schedule before uploading.', 'EXAMPLE: Nov 2026 - Apr 2027'],
+    ['RECOMMENDED ORDER', 'Info', '1) Update Faculty Master -> 2) Update Course Master -> 3) Fill Timetable rows. Dropdowns automatically cover rows 2 to 1000.', '—'],
+    ['NO MERGED CELLS', 'Rule', 'Never merge cells in Timetable, Course Master, or Faculty Master. Each row represents one faculty or batch allocation for a period.', '—'],
+    ['Timetable -> Academic Period', 'Yes', 'Academic term/semester label (e.g. Nov 2026 - Apr 2027 or 2026-2027 Sem I). Repz auto-detects term name and dates.', 'Nov 2026 - Apr 2027'],
+    ['Timetable -> Class', 'Yes', 'Target class code or section.', 'I MCA'],
+    ['Timetable -> Day Order', 'Yes', 'Day order letter (A–F dropdown, or custom code).', 'A'],
+    ['Timetable -> Period No.', 'Yes', 'Period number (1–5 dropdown, supports up to 8).', '1'],
+    ['Timetable -> Course Abbreviation', 'Optional', 'Short subject abbreviation shown on mobile cards & period pills.', 'ADS'],
+    ['Timetable -> Course Code', 'Yes', 'Official course code (must match Course Master for validation).', '26MCA101'],
+    ['Timetable -> Course Title', 'Yes', 'Full course title (auto-resolved from Course Master if omitted).', 'Advanced Data Structures'],
+    ['Timetable -> Session Type', 'Yes', 'Must be Theory, Practical, or Elective.', 'Practical'],
+    ['Timetable -> Batch / Group', 'Optional', 'Use for Practical batches (Batch 1, Batch 2) or Elective groups (Elective Group A).', 'Batch 1'],
+    ['Timetable -> Faculty Initial', 'Optional', 'Short faculty initial matching Faculty Master.', 'RK'],
+    ['Timetable -> Faculty Full Name', 'Optional', 'Full faculty name (auto-resolved from Faculty Master via Faculty Initial if left blank).', 'Dr. R. Karthik'],
+    ['Timetable -> Notes', 'Optional', 'Room number or remarks (e.g. Lab-1 / LH-302).', 'MCA Lab-1'],
+    ['PRACTICAL ALLOCATION RULE', 'Rule', 'When multiple faculty members handle the same practical period or different batches, add SEPARATE rows with the SAME Day Order and Period No. Repz automatically groups them into one timetable period session without merging batches.', 'DO A, Period 4: Row1 (RK, Batch 1) + Row2 (AK, Batch 2)'],
+    ['ELECTIVE ALLOCATION RULE', 'Rule', 'For parallel Elective courses held in the same period, add one row per Elective option with Batch / Group set (e.g. Elective Group A, Elective Group B).', 'DO B, Period 2: 26MCAE1A + 26MCAE1B'],
   ];
 
   instructionRows.forEach((vals, idx) => {
     const row = wsHelp.addRow(vals);
     row.alignment = { vertical: 'top', wrapText: true };
-    if (idx < 2 || idx === instructionRows.length - 1) {
+    if (idx < 3 || idx >= instructionRows.length - 2) {
       row.font = { bold: true, color: { argb: 'FF005A9E' } };
       row.fill = {
         type: 'pattern',
@@ -229,25 +237,161 @@ export async function buildUniversalTimetableWorkbook(): Promise<ExcelJS.Workboo
     }
   });
 
+  return { wb, wsTimetable, wsCourses, wsFaculty };
+}
+
+/**
+ * Generates the Sample Format Excel workbook with the exact 4-sheet structure,
+ * demonstrating Theory, Practical, Multiple Faculty, Batch/Group, and Elective examples.
+ */
+export async function buildSampleTimetableWorkbook(): Promise<ExcelJS.Workbook> {
+  const ExcelJSModule = await import('exceljs');
+  const Excel = ExcelJSModule.default || ExcelJSModule;
+  const { wb, wsTimetable, wsCourses, wsFaculty } = createBaseFourSheets(Excel);
+
+  // Sample Faculty Master rows (marked as examples)
+  wsFaculty.addRows([
+    ['RK', 'Dr. R. Karthik [EXAMPLE]'],
+    ['SN', 'Prof. S. Nandhini [EXAMPLE]'],
+    ['MP', 'Dr. M. Prakash [EXAMPLE]'],
+    ['AK', 'Prof. A. Kavitha [EXAMPLE]'],
+    ['VR', 'Prof. V. Ramesh [EXAMPLE]'],
+  ]);
+
+  // Sample Course Master rows (Course Abbreviation, Course Code, Course Title, Course Type, Notes)
+  wsCourses.addRows([
+    ['ADS', '26MCA101', 'Advanced Data Structures [EXAMPLE]', 'Theory', '[EXAMPLE] Core theory subject'],
+    ['DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '[EXAMPLE] Core theory subject'],
+    ['ADS Lab', '26MCA104P', 'Algorithms Practical [EXAMPLE]', 'Practical', '[EXAMPLE] Split across Batch 1 & Batch 2'],
+    ['CLOUD', '26MCAE1A', 'Cloud Computing [EXAMPLE]', 'Elective', '[EXAMPLE] Elective Group A option'],
+    ['ML', '26MCAE1B', 'Machine Learning [EXAMPLE]', 'Elective', '[EXAMPLE] Elective Group B option'],
+  ]);
+
+  // Sample Timetable rows demonstrating Theory, Practical + Multi-Faculty + Batches, and Electives
+  const samplePeriod = 'EXAMPLE: Nov 2026 - Apr 2027 (Sem I)';
+  const sampleClass = 'I MCA';
+  wsTimetable.addRows([
+    [samplePeriod, sampleClass, 'A', 1, 'ADS', '26MCA101', 'Advanced Data Structures [EXAMPLE]', 'Theory', '', 'RK', 'Dr. R. Karthik [EXAMPLE]', '[EXAMPLE] Theory session in LH-301'],
+    [samplePeriod, sampleClass, 'A', 2, 'DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '', 'SN', 'Prof. S. Nandhini [EXAMPLE]', '[EXAMPLE] Theory session in LH-302'],
+    [samplePeriod, sampleClass, 'A', 4, 'ADS Lab', '26MCA104P', 'Algorithms Practical [EXAMPLE]', 'Practical', 'Batch 1', 'RK', 'Dr. R. Karthik [EXAMPLE]', '[EXAMPLE] Multi-faculty Practical (Batch 1) • Lab-1'],
+    [samplePeriod, sampleClass, 'A', 4, 'ADS Lab', '26MCA104P', 'Algorithms Practical [EXAMPLE]', 'Practical', 'Batch 2', 'AK', 'Prof. A. Kavitha [EXAMPLE]', '[EXAMPLE] Multi-faculty Practical (Batch 2) • Lab-2'],
+    [samplePeriod, sampleClass, 'B', 1, 'DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '', 'SN', 'Prof. S. Nandhini [EXAMPLE]', '[EXAMPLE] Theory session in LH-302'],
+    [samplePeriod, sampleClass, 'B', 2, 'CLOUD', '26MCAE1A', 'Cloud Computing [EXAMPLE]', 'Elective', 'Elective Group A', 'MP', 'Dr. M. Prakash [EXAMPLE]', '[EXAMPLE] Parallel Elective option A • LH-303'],
+    [samplePeriod, sampleClass, 'B', 2, 'ML', '26MCAE1B', 'Machine Learning [EXAMPLE]', 'Elective', 'Elective Group B', 'VR', 'Prof. V. Ramesh [EXAMPLE]', '[EXAMPLE] Parallel Elective option B • LH-304'],
+  ]);
+
   return wb;
 }
 
 /**
- * Generates and downloads the latest universal blank Excel timetable template in the browser.
+ * Exports an existing Repz semester timetable using the exact same centralized 4-sheet schema.
  */
-export async function downloadUniversalTimetableTemplate(): Promise<void> {
-  const wb = await buildUniversalTimetableWorkbook();
+export async function exportSemesterTimetableWorkbook(params: {
+  semester: Semester;
+  classCode: string;
+  dayOrders: DayOrder[];
+  subjects: Subject[];
+  slots: PeriodSlot[];
+}): Promise<ExcelJS.Workbook> {
+  const ExcelJSModule = await import('exceljs');
+  const Excel = ExcelJSModule.default || ExcelJSModule;
+  const { wb, wsTimetable, wsCourses, wsFaculty } = createBaseFourSheets(Excel);
+
+  const academicPeriod = `${params.semester.name} (${params.semester.academicYear})`;
+  const facultySeen = new Map<string, string>();
+
+  // Populate Course Master
+  params.subjects.forEach((sub) => {
+    const cType =
+      sub.sessionType === 'Lab' ? 'Practical' : 'Theory';
+    wsCourses.addRow([sub.code, sub.code, sub.name, cType, '']);
+  });
+
+  // Populate Timetable & Faculty Master from slots (preserving all separate allocations)
+  const doById = new Map(params.dayOrders.map((d) => [d.id, d.code]));
+  params.slots.forEach((slot) => {
+    const doCode = doById.get(slot.dayOrderId) || '';
+    if (!doCode) return;
+
+    if (slot.allocations && slot.allocations.length > 0) {
+      slot.allocations.forEach((alloc) => {
+        if (alloc.facultyInitial || alloc.facultyFullName) {
+          const init = (alloc.facultyInitial || alloc.facultyFullName || '').slice(0, 6).toUpperCase();
+          if (init && !facultySeen.has(init)) {
+            facultySeen.set(init, alloc.facultyFullName || init);
+          }
+        }
+        wsTimetable.addRow([
+          alloc.academicPeriod || academicPeriod,
+          alloc.classCode || params.classCode,
+          doCode,
+          slot.periodNumber,
+          alloc.courseAbbreviation || alloc.courseCode,
+          alloc.courseCode,
+          alloc.courseTitle,
+          alloc.sessionType,
+          alloc.batchGroup || '',
+          alloc.facultyInitial || '',
+          alloc.facultyFullName || '',
+          alloc.notes || slot.room || '',
+        ]);
+      });
+    } else if (slot.subjectCode || slot.subjectName) {
+      wsTimetable.addRow([
+        academicPeriod,
+        params.classCode,
+        doCode,
+        slot.periodNumber,
+        slot.subjectCode || '',
+        slot.subjectCode || '',
+        slot.subjectName || '',
+        slot.sessionType === 'Lab' ? 'Practical' : 'Theory',
+        '',
+        '',
+        slot.facultyName || '',
+        slot.room || '',
+      ]);
+    }
+  });
+
+  facultySeen.forEach((fullName, initial) => {
+    wsFaculty.addRow([initial, fullName]);
+  });
+
+  return wb;
+}
+
+async function triggerWorkbookDownload(wb: ExcelJS.Workbook, fileName: string): Promise<void> {
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = UNIVERSAL_TIMETABLE_TEMPLATE_FILENAME;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Downloads the Sample Format Excel workbook with all 4 sheets & example rows.
+ */
+export async function downloadTimetableSampleFormat(): Promise<void> {
+  const wb = await buildSampleTimetableWorkbook();
+  await triggerWorkbookDownload(wb, TIMETABLE_WORKBOOK_FILENAME);
+}
+
+export async function downloadExportedTimetable(params: {
+  semester: Semester;
+  classCode: string;
+  dayOrders: DayOrder[];
+  subjects: Subject[];
+  slots: PeriodSlot[];
+}): Promise<void> {
+  const wb = await exportSemesterTimetableWorkbook(params);
+  const safeName = params.semester.name.replace(/[^a-zA-Z0-9-_]+/g, '_');
+  await triggerWorkbookDownload(wb, `Repz_${safeName}_Timetable.xlsx`);
 }

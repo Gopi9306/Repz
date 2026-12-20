@@ -3,24 +3,33 @@ import type { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { queryClient } from '../lib/queryClient';
 import {
+  fetchAdminProfile,
   fetchRepresentativeClassData,
   requestPasswordReset as apiRequestPasswordReset,
+  signInAdminWithUsername,
   signInWithUsername,
   signOutFromSupabase,
 } from '../services/authService';
 import { CLASS_PROFILE } from '../data/mockData';
-import { ClassProfile, Representative } from '../types';
+import { AdminProfile, ClassProfile, Representative } from '../types';
+
+type AuthRole = 'rep' | 'admin' | null;
 
 interface AuthContextValue {
   isAuthenticated: boolean;
+  isRepAuthenticated: boolean;
+  isAdminAuthenticated: boolean;
+  authRole: AuthRole;
   isLoading: boolean;
   activeRep: Representative;
   coRep: Representative;
   classProfile: ClassProfile;
+  adminProfile: AdminProfile | null;
   user: User | null;
   authError: string | null;
   isConfigured: boolean;
   loginWithUsername: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
+  loginAdminWithUsername: (username: string, password: string) => Promise<void>;
   requestPasswordReset: (usernameOrEmail: string) => Promise<{ success: boolean; maskedEmail: string }>;
   signOut: () => Promise<void>;
   clearAuthError: () => void;
@@ -32,10 +41,13 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const LOCAL_SESSION_KEY = 'repz_local_session';
 const REMEMBERED_USERNAME_KEY = 'repz_remembered_username';
+const AUTH_ROLE_KEY = 'repz_auth_role';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [_session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [authRole, setAuthRole] = useState<AuthRole>(null);
+  const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(null);
   const [activeRep, setActiveRep] = useState<Representative>(CLASS_PROFILE.representatives[0]);
   const [coRep, setCoRep] = useState<Representative>(CLASS_PROFILE.representatives[1]);
   const [classProfile, setClassProfile] = useState<ClassProfile>(CLASS_PROFILE);
@@ -60,10 +72,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setSession(initialSession);
               setUser(initialSession.user);
             }
-            await verifyRepresentative(initialSession.user);
+            const storedRole = localStorage.getItem(AUTH_ROLE_KEY);
+            if (storedRole === 'admin') {
+              await verifyAdmin(initialSession.user);
+            } else {
+              await verifyRepresentative(initialSession.user);
+            }
           } else {
             if (isMounted) {
               verifiedUserIdRef.current = null;
+              setAuthRole(null);
+              setAdminProfile(null);
               setIsAuthenticated(false);
               setIsLoading(false);
             }
@@ -72,6 +91,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.error('Session retrieval error:', err);
           if (isMounted) {
             verifiedUserIdRef.current = null;
+            setAuthRole(null);
+            setAdminProfile(null);
             setIsAuthenticated(false);
             setIsLoading(false);
           }
@@ -92,11 +113,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ) {
                 return;
               }
-              await verifyRepresentative(currentSession.user);
+              const storedRole = localStorage.getItem(AUTH_ROLE_KEY);
+              if (storedRole === 'admin') {
+                await verifyAdmin(currentSession.user);
+              } else {
+                await verifyRepresentative(currentSession.user);
+              }
             } else if (event === 'SIGNED_OUT') {
               verifiedUserIdRef.current = null;
               verifyingPromiseRef.current = null;
+              localStorage.removeItem(AUTH_ROLE_KEY);
               queryClient.clear();
+              setAuthRole(null);
+              setAdminProfile(null);
               setIsAuthenticated(false);
               setIsLoading(false);
             }
@@ -166,11 +195,70 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         verifiedUserIdRef.current = authUser.id;
+        localStorage.setItem(AUTH_ROLE_KEY, 'rep');
+        setAuthRole('rep');
+        setAdminProfile(null);
         setActiveRep(result.representative);
         if (result.coRepresentative) {
           setCoRep(result.coRepresentative);
         }
         setClassProfile(result.classProfile);
+        setIsAuthenticated(true);
+        setAuthError(null);
+        setIsLoading(false);
+        return true;
+      } finally {
+        verifyingPromiseRef.current = null;
+      }
+    })();
+
+    verifyingPromiseRef.current = { userId: authUser.id, promise };
+    return promise;
+  }
+
+  /**
+   * Validates Supabase Auth User against public.admins (RLS enforced).
+   */
+  async function verifyAdmin(authUser: User): Promise<boolean> {
+    if (verifyingPromiseRef.current?.userId === authUser.id) {
+      return verifyingPromiseRef.current.promise;
+    }
+
+    const promise = (async () => {
+      try {
+        const email = authUser.email;
+        if (!email) {
+          setAuthError('Admin account does not provide a valid email address.');
+          verifiedUserIdRef.current = null;
+          localStorage.removeItem(AUTH_ROLE_KEY);
+          setAuthRole(null);
+          setAdminProfile(null);
+          setIsAuthenticated(false);
+          setIsLoading(false);
+          await signOutFromSupabase();
+          return false;
+        }
+
+        const result = await fetchAdminProfile(email, authUser.id);
+        if (!result.authorized || !result.adminProfile) {
+          setAuthError(
+            result.error ||
+              'Access restricted: This account is not an authorized Repz administrator.'
+          );
+          verifiedUserIdRef.current = null;
+          localStorage.removeItem(AUTH_ROLE_KEY);
+          setAuthRole(null);
+          setAdminProfile(null);
+          setIsAuthenticated(false);
+          setIsLoading(false);
+          await signOutFromSupabase();
+          return false;
+        }
+
+        verifiedUserIdRef.current = authUser.id;
+        localStorage.setItem(AUTH_ROLE_KEY, 'admin');
+        setAuthRole('admin');
+        setAdminProfile(result.adminProfile);
         setIsAuthenticated(true);
         setAuthError(null);
         setIsLoading(false);
@@ -230,6 +318,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (isSupabaseConfigured && supabase) {
       try {
+        localStorage.setItem(AUTH_ROLE_KEY, 'rep');
         const authData = await signInWithUsername(username, password);
         if (authData.session) {
           setSession(authData.session);
@@ -245,6 +334,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
       } catch (err: unknown) {
+        localStorage.removeItem(AUTH_ROLE_KEY);
         setIsLoading(false);
         const msg = err instanceof Error ? err.message : 'Invalid representative username or password.';
         setAuthError(msg);
@@ -261,6 +351,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       localStorage.setItem(LOCAL_SESSION_KEY, username.trim());
       await verifyLocalRepresentative(username.trim());
+    }
+  };
+
+  /**
+   * Separate Admin Username and Password Login handler (strictly verified via Supabase Auth & public.admins)
+   */
+  const loginAdminWithUsername = async (username: string, password: string) => {
+    setAuthError(null);
+
+    if (!isSupabaseConfigured || !supabase) {
+      const msg = 'Supabase is not configured. Admin login requires a live Supabase connection.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+
+    try {
+      localStorage.setItem(AUTH_ROLE_KEY, 'admin');
+      const authData = await signInAdminWithUsername(username, password);
+      if (authData.session) {
+        setSession(authData.session);
+      }
+      if (authData.user) {
+        setUser(authData.user);
+        const authorized = await verifyAdmin(authData.user);
+        if (!authorized) {
+          throw new Error(
+            'Access restricted: This account is not an authorized Repz administrator.'
+          );
+        }
+      }
+    } catch (err: unknown) {
+      localStorage.removeItem(AUTH_ROLE_KEY);
+      setIsLoading(false);
+      const msg = err instanceof Error ? err.message : 'Invalid admin username or password.';
+      setAuthError(msg);
+      throw err;
     }
   };
 
@@ -305,10 +431,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isSupabaseConfigured && supabase) {
       await signOutFromSupabase();
     }
+    localStorage.removeItem(AUTH_ROLE_KEY);
     verifiedUserIdRef.current = null;
     queryClient.clear();
     setSession(null);
     setUser(null);
+    setAuthRole(null);
+    setAdminProfile(null);
     setIsAuthenticated(false);
     setAuthError(null);
     setIsLoading(false);
@@ -318,18 +447,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthError(null);
   };
 
+  const isRepAuthenticated = isAuthenticated && authRole !== 'admin';
+  const isAdminAuthenticated = isAuthenticated && authRole === 'admin';
+
   return (
     <AuthContext.Provider
       value={{
         isAuthenticated,
+        isRepAuthenticated,
+        isAdminAuthenticated,
+        authRole,
         isLoading,
         activeRep,
         coRep,
         classProfile,
+        adminProfile,
         user,
         authError,
         isConfigured: isSupabaseConfigured,
         loginWithUsername,
+        loginAdminWithUsername,
         requestPasswordReset,
         signOut,
         clearAuthError,
