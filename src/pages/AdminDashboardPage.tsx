@@ -4,14 +4,17 @@ import {
   AlertTriangle,
   Calendar,
   Edit2,
+  Eye,
+  EyeOff,
   GraduationCap,
+  KeyRound,
   LogOut,
   Moon,
   Sun,
   Trash2,
+  UserCheck,
   UserPlus,
   UserX,
-  Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -19,9 +22,10 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   AdminAbsenteeRecord,
   AdminClassOption,
-  AdminStudentRecord,
+  AdminRepUserRecord,
   adminService,
 } from '../services/adminService';
+import type { RepSlot } from '../types';
 import { formatDateDisplayIST, getTodayDateIST } from '../utils/retentionUtils';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -37,45 +41,60 @@ export const AdminDashboardPage: React.FC = () => {
 
   const todayDate = useMemo(() => getTodayDateIST(), []);
 
-  // State: Classes, Students, Today's Absentees
+  // 1. Rep Users & Classes State
   const [classes, setClasses] = useState<AdminClassOption[]>([]);
-  const [students, setStudents] = useState<AdminStudentRecord[]>([]);
+  const [repUsers, setRepUsers] = useState<AdminRepUserRecord[]>([]);
+  const [isLoadingReps, setIsLoadingReps] = useState(true);
+  const [repSearchQuery, setRepSearchQuery] = useState('');
+
+  // 2. Today's Absentees State
   const [absentees, setAbsentees] = useState<AdminAbsenteeRecord[]>([]);
-  const [isLoadingStudents, setIsLoadingStudents] = useState(true);
   const [isLoadingAbsentees, setIsLoadingAbsentees] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
+
+  // 3. Admin Change Password State (New Password and Confirm New Password only)
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // Shared UI Feedback
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Add / Edit / Delete Modals
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [editStudent, setEditStudent] = useState<AdminStudentRecord | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<AdminStudentRecord | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  // Rep Create / Edit / Delete Modals
+  const [addRepModalOpen, setAddRepModalOpen] = useState(false);
+  const [editRep, setEditRep] = useState<AdminRepUserRecord | null>(null);
+  const [deleteRepTarget, setDeleteRepTarget] = useState<AdminRepUserRecord | null>(null);
+  const [isSavingRep, setIsSavingRep] = useState(false);
+  const [repFormError, setRepFormError] = useState<string | null>(null);
+  const [showRepPassword, setShowRepPassword] = useState(false);
 
-  const [formState, setFormState] = useState({
+  const [repForm, setRepForm] = useState({
     classId: '',
-    registerNumber: '',
-    name: '',
+    slot: 'Primary Rep' as RepSlot,
+    username: '',
+    fullName: '',
     rollNumber: '',
     email: '',
     phone: '',
+    password: '',
   });
 
-  const fetchStudentsAndClasses = useCallback(async () => {
+  const fetchRepUsersAndClasses = useCallback(async () => {
     try {
-      const [clsList, stuList] = await Promise.all([
+      const [clsList, repsList] = await Promise.all([
         adminService.getClasses(),
-        adminService.getAllStudents(),
+        adminService.getRepUsers(),
       ]);
       setClasses(clsList);
-      setStudents(stuList);
+      setRepUsers(repsList);
       setLoadError(null);
     } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to load students.');
+      setLoadError(err instanceof Error ? err.message : 'Failed to load Rep users.');
     } finally {
-      setIsLoadingStudents(false);
+      setIsLoadingReps(false);
     }
   }, []);
 
@@ -91,7 +110,7 @@ export const AdminDashboardPage: React.FC = () => {
   }, [todayDate]);
 
   useEffect(() => {
-    fetchStudentsAndClasses();
+    fetchRepUsersAndClasses();
     fetchAbsentees();
 
     if (!isSupabaseConfigured || !supabase) return;
@@ -101,138 +120,205 @@ export const AdminDashboardPage: React.FC = () => {
       .channel('repz-admin-live')
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'students' },
-        () => {
-          fetchStudentsAndClasses();
-          fetchAbsentees();
-        }
+        { event: '*', schema: 'public', table: 'representatives' },
+        () => fetchRepUsersAndClasses()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'class_representatives' },
+        () => fetchRepUsersAndClasses()
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'attendance_sessions' },
-        () => {
-          fetchAbsentees();
-        }
+        () => fetchAbsentees()
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'attendance_entries' },
-        () => {
-          fetchAbsentees();
-        }
+        () => fetchAbsentees()
       )
       .subscribe();
 
     return () => {
       client.removeChannel(channel);
     };
-  }, [fetchStudentsAndClasses, fetchAbsentees]);
+  }, [fetchRepUsersAndClasses, fetchAbsentees]);
 
-  const filteredStudents = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.registerNumber.toLowerCase().includes(q) ||
-        s.rollNumber.toLowerCase().includes(q) ||
-        s.classCode.toLowerCase().includes(q)
+  const filteredReps = useMemo(() => {
+    const q = repSearchQuery.trim().toLowerCase();
+    if (!q) return repUsers;
+    return repUsers.filter(
+      (r) =>
+        r.fullName.toLowerCase().includes(q) ||
+        r.username.toLowerCase().includes(q) ||
+        r.email.toLowerCase().includes(q) ||
+        r.rollNumber.toLowerCase().includes(q) ||
+        r.classCode.toLowerCase().includes(q)
     );
-  }, [students, searchQuery]);
+  }, [repUsers, repSearchQuery]);
 
-  const openAddModal = () => {
-    setFormError(null);
-    setFormState({
+  const openAddRepModal = () => {
+    setRepFormError(null);
+    setShowRepPassword(false);
+    setRepForm({
       classId: classes[0]?.id || '',
-      registerNumber: '',
-      name: '',
+      slot: repUsers.some((r) => r.classId === classes[0]?.id && r.slot === 'Primary Rep')
+        ? 'Co-Rep'
+        : 'Primary Rep',
+      username: '',
+      fullName: '',
       rollNumber: '',
       email: '',
       phone: '',
+      password: '',
     });
-    setAddModalOpen(true);
+    setAddRepModalOpen(true);
   };
 
-  const openEditModal = (stu: AdminStudentRecord) => {
-    setFormError(null);
-    setEditStudent(stu);
-    setFormState({
-      classId: stu.classId,
-      registerNumber: stu.registerNumber,
-      name: stu.name,
-      rollNumber: stu.rollNumber,
-      email: stu.email,
-      phone: stu.phone,
+  const openEditRepModal = (rep: AdminRepUserRecord) => {
+    setRepFormError(null);
+    setShowRepPassword(false);
+    setEditRep(rep);
+    setRepForm({
+      classId: rep.classId || classes[0]?.id || '',
+      slot: rep.slot,
+      username: rep.username,
+      fullName: rep.fullName,
+      rollNumber: rep.rollNumber,
+      email: rep.email,
+      phone: rep.phone,
+      password: '',
     });
   };
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
+  const handleCreateRepSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError(null);
+    setRepFormError(null);
 
-    if (!formState.classId) {
-      setFormError('No class found to assign the student.');
+    if (!repForm.classId) {
+      setRepFormError('Please select a class.');
       return;
     }
-    if (!formState.registerNumber.trim() || !formState.name.trim()) {
-      setFormError('Register Number and Student Name are required.');
+    if (
+      !repForm.username.trim() ||
+      !repForm.fullName.trim() ||
+      !repForm.rollNumber.trim() ||
+      !repForm.email.trim()
+    ) {
+      setRepFormError('Username, full name, roll number, and email are required.');
+      return;
+    }
+    if (repForm.password.length < 6) {
+      setRepFormError('Password must be at least 6 characters.');
       return;
     }
 
-    setIsSaving(true);
+    setIsSavingRep(true);
     try {
-      const created = await adminService.createStudent(formState);
-      setStudents((prev) =>
-        [...prev, created].sort((a, b) =>
-          a.registerNumber.localeCompare(b.registerNumber, undefined, { numeric: true })
-        )
-      );
-      setAddModalOpen(false);
-      setToastMsg(`Added student "${created.name}".`);
+      await adminService.createRepUser({
+        classId: repForm.classId,
+        slot: repForm.slot,
+        username: repForm.username,
+        email: repForm.email,
+        fullName: repForm.fullName,
+        rollNumber: repForm.rollNumber,
+        phone: repForm.phone,
+        password: repForm.password,
+      });
+      await fetchRepUsersAndClasses();
+      setAddRepModalOpen(false);
+      setToastMsg(`Created Rep user "${repForm.username.trim().toLowerCase()}".`);
     } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : 'Failed to create student.');
+      setRepFormError(err instanceof Error ? err.message : 'Failed to create Rep user.');
     } finally {
-      setIsSaving(false);
+      setIsSavingRep(false);
     }
   };
 
-  const handleEditSubmit = async (e: React.FormEvent) => {
+  const handleEditRepSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editStudent) return;
-    setFormError(null);
+    if (!editRep) return;
+    setRepFormError(null);
 
-    if (!formState.registerNumber.trim() || !formState.name.trim()) {
-      setFormError('Register Number and Student Name are required.');
+    if (!repForm.classId) {
+      setRepFormError('Please select a class.');
+      return;
+    }
+    if (
+      !repForm.username.trim() ||
+      !repForm.fullName.trim() ||
+      !repForm.rollNumber.trim() ||
+      !repForm.email.trim()
+    ) {
+      setRepFormError('Username, full name, roll number, and email are required.');
+      return;
+    }
+    if (repForm.password.trim() && repForm.password.trim().length < 6) {
+      setRepFormError('New password must be at least 6 characters.');
       return;
     }
 
-    setIsSaving(true);
+    setIsSavingRep(true);
     try {
-      const updated = await adminService.updateStudent(editStudent.id, formState);
-      setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      setEditStudent(null);
-      setToastMsg(`Updated student "${updated.name}".`);
-      fetchAbsentees();
+      await adminService.updateRepUser(editRep.id, {
+        classId: repForm.classId,
+        slot: repForm.slot,
+        username: repForm.username,
+        email: repForm.email,
+        fullName: repForm.fullName,
+        rollNumber: repForm.rollNumber,
+        phone: repForm.phone,
+        newPassword: repForm.password.trim() || undefined,
+      });
+      await fetchRepUsersAndClasses();
+      setEditRep(null);
+      setToastMsg(`Updated Rep user "${repForm.fullName.trim()}".`);
     } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : 'Failed to update student.');
+      setRepFormError(err instanceof Error ? err.message : 'Failed to update Rep user.');
     } finally {
-      setIsSaving(false);
+      setIsSavingRep(false);
     }
   };
 
-  const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
-    setIsSaving(true);
+  const handleDeleteRepConfirm = async () => {
+    if (!deleteRepTarget) return;
+    setIsSavingRep(true);
     try {
-      await adminService.deleteStudent(deleteTarget.id);
-      setStudents((prev) => prev.filter((s) => s.id !== deleteTarget.id));
-      setAbsentees((prev) => prev.filter((a) => a.studentId !== deleteTarget.id));
-      setToastMsg(`Deleted student "${deleteTarget.name}".`);
-      setDeleteTarget(null);
+      await adminService.deleteRepUser(deleteRepTarget.id);
+      setRepUsers((prev) => prev.filter((r) => r.id !== deleteRepTarget.id));
+      setToastMsg(`Deleted Rep user "${deleteRepTarget.fullName}".`);
+      setDeleteRepTarget(null);
     } catch (err: unknown) {
-      setToastMsg(err instanceof Error ? err.message : 'Failed to delete student.');
+      setToastMsg(err instanceof Error ? err.message : 'Failed to delete Rep user.');
     } finally {
-      setIsSaving(false);
+      setIsSavingRep(false);
+    }
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+
+    if (newPassword.length < 6) {
+      setPasswordError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('New password and confirm password do not match.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await adminService.changeAdminPassword(newPassword);
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setToastMsg('Admin password updated successfully.');
+    } catch (err: unknown) {
+      setPasswordError(err instanceof Error ? err.message : 'Failed to update admin password.');
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -286,7 +372,7 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Content: ONLY Student Management (CRUD) & Today's Absentees */}
+      {/* Main Content: ONLY Rep Users Management, Today's Absentees, and Change Password */}
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-5 sm:px-6 sm:py-6">
         {loadError && (
           <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
@@ -296,115 +382,120 @@ export const AdminDashboardPage: React.FC = () => {
         )}
 
         {/* ===================================================================== */}
-        {/* SECTION A: STUDENT MANAGEMENT (CRUD)                                  */}
+        {/* 1. REP USERS MANAGEMENT (CRUD)                                        */}
         {/* ===================================================================== */}
         <Card padding="none" className="overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
-              <Users className="h-4.5 w-4.5 shrink-0 text-[#0878D1]" />
+              <UserCheck className="h-4.5 w-4.5 shrink-0 text-[#0878D1]" />
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                    Student Management
+                    Rep Users Management
                   </h2>
-                  <Badge variant="primary">{students.length}</Badge>
+                  <Badge variant="primary">{repUsers.length}</Badge>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Add, edit, or remove registered students
+                  Create, edit, or delete class representative accounts
                 </p>
               </div>
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <SearchBar
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search register no. or name..."
+                value={repSearchQuery}
+                onChange={setRepSearchQuery}
+                placeholder="Search rep name, username, or class..."
                 className="w-full sm:w-64"
               />
               <Button
                 size="sm"
                 variant="primary"
-                onClick={openAddModal}
+                onClick={openAddRepModal}
                 leftIcon={<UserPlus className="h-3.5 w-3.5" />}
                 className="shrink-0"
               >
-                Add Student
+                Add Rep User
               </Button>
             </div>
           </div>
 
-          {isLoadingStudents ? (
+          {isLoadingReps ? (
             <div className="space-y-2.5 p-4 sm:p-5">
-              {Array.from({ length: 4 }).map((_, i) => (
+              {Array.from({ length: 3 }).map((_, i) => (
                 <div
                   key={i}
                   className="h-12 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
                 />
               ))}
             </div>
-          ) : filteredStudents.length === 0 ? (
+          ) : filteredReps.length === 0 ? (
             <div className="px-5 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-              {students.length === 0
-                ? 'No students registered yet. Click Add Student to register your first student.'
-                : 'No students match your search.'}
+              {repUsers.length === 0
+                ? 'No representative users found. Click Add Rep User to create one.'
+                : 'No representative users match your search.'}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-400">
                   <tr>
-                    <th className="px-4 py-3 sm:px-5">Register No.</th>
-                    <th className="px-4 py-3">Student Name</th>
-                    <th className="hidden px-4 py-3 sm:table-cell">Roll No.</th>
-                    <th className="hidden px-4 py-3 md:table-cell">Class / Dept</th>
-                    <th className="hidden px-4 py-3 lg:table-cell">Contact</th>
+                    <th className="px-4 py-3 sm:px-5">Representative</th>
+                    <th className="px-4 py-3">Username</th>
+                    <th className="hidden px-4 py-3 sm:table-cell">Class &amp; Slot</th>
+                    <th className="hidden px-4 py-3 md:table-cell">Email</th>
+                    <th className="hidden px-4 py-3 lg:table-cell">Roll / Phone</th>
                     <th className="px-4 py-3 text-right sm:px-5">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredStudents.map((stu) => (
+                  {filteredReps.map((rep) => (
                     <tr
-                      key={stu.id}
+                      key={rep.id}
                       className="transition-colors hover:bg-slate-50/70 dark:hover:bg-[#172434]/50"
                     >
-                      <td className="px-4 py-3 font-mono font-bold text-[#0878D1] sm:px-5 dark:text-[#66B8FA]">
-                        {stu.registerNumber}
-                      </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 sm:px-5">
                         <p className="font-semibold text-slate-900 dark:text-slate-100">
-                          {stu.name}
+                          {rep.fullName}
                         </p>
                         <p className="text-[11px] text-slate-500 sm:hidden">
-                          {[stu.classCode, stu.rollNumber].filter(Boolean).join(' • ')}
+                          {[rep.classCode, rep.slot].filter(Boolean).join(' • ')}
                         </p>
                       </td>
-                      <td className="hidden px-4 py-3 text-slate-600 sm:table-cell dark:text-slate-300">
-                        {stu.rollNumber || '—'}
+                      <td className="px-4 py-3 font-mono font-bold text-[#0878D1] dark:text-[#66B8FA]">
+                        @{rep.username}
+                      </td>
+                      <td className="hidden px-4 py-3 sm:table-cell">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="neutral">{rep.classCode || 'Unassigned'}</Badge>
+                          <Badge variant={rep.slot === 'Primary Rep' ? 'primary' : 'neutral'}>
+                            {rep.slot}
+                          </Badge>
+                        </div>
                       </td>
                       <td className="hidden px-4 py-3 text-slate-600 md:table-cell dark:text-slate-300">
-                        {[stu.classCode, stu.department].filter(Boolean).join(' • ') || '—'}
+                        {rep.email}
                       </td>
                       <td className="hidden px-4 py-3 text-slate-500 lg:table-cell dark:text-slate-400">
-                        {[stu.email, stu.phone].filter(Boolean).join(' • ') || '—'}
+                        {[rep.rollNumber, rep.phone].filter(Boolean).join(' • ') || '—'}
                       </td>
                       <td className="px-4 py-3 text-right sm:px-5">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => openEditModal(stu)}
+                            onClick={() => openEditRepModal(rep)}
                             className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0878D1] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-[#66B8FA] cursor-pointer"
-                            title="Edit student"
-                            aria-label={`Edit ${stu.name}`}
+                            title="Edit rep user"
+                            aria-label={`Edit ${rep.fullName}`}
                           >
                             <Edit2 className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeleteTarget(stu)}
+                            onClick={() => setDeleteRepTarget(rep)}
                             className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/60 dark:hover:text-red-400 cursor-pointer"
-                            title="Delete student"
-                            aria-label={`Delete ${stu.name}`}
+                            title="Delete rep user"
+                            aria-label={`Delete ${rep.fullName}`}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -419,7 +510,7 @@ export const AdminDashboardPage: React.FC = () => {
         </Card>
 
         {/* ===================================================================== */}
-        {/* SECTION B: TODAY'S ABSENTEES                                          */}
+        {/* 2. TODAY'S ABSENTEES                                                  */}
         {/* ===================================================================== */}
         <Card padding="none" className="overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-4 sm:px-5 dark:border-slate-800">
@@ -500,36 +591,125 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
         </Card>
+
+        {/* ===================================================================== */}
+        {/* 3. CHANGE PASSWORD (New Password & Confirm New Password only)         */}
+        {/* ===================================================================== */}
+        <Card padding="none" className="overflow-hidden">
+          <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-4 sm:px-5 dark:border-slate-800">
+            <KeyRound className="h-4.5 w-4.5 shrink-0 text-[#0878D1]" />
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Change Password
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Update your administrator account password
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleChangePasswordSubmit} className="space-y-4 p-4 sm:p-5">
+            {passwordError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                {passwordError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="admin-new-password" className="repz-label">
+                  New Password
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="admin-new-password"
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    className="repz-input pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                  >
+                    {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="admin-confirm-password" className="repz-label">
+                  Confirm New Password
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="admin-confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    className="repz-input pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  >
+                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="sm" disabled={isChangingPassword}>
+                {isChangingPassword ? 'Updating...' : 'Update Password'}
+              </Button>
+            </div>
+          </form>
+        </Card>
       </main>
 
       {/* ===================================================================== */}
-      {/* ADD / EDIT STUDENT MODAL                                              */}
+      {/* ADD / EDIT REP USER MODAL                                             */}
       {/* ===================================================================== */}
       <Modal
-        open={addModalOpen || Boolean(editStudent)}
+        open={addRepModalOpen || Boolean(editRep)}
         onClose={() => {
-          setAddModalOpen(false);
-          setEditStudent(null);
+          setAddRepModalOpen(false);
+          setEditRep(null);
         }}
-        title={editStudent ? 'Edit Student' : 'Add Student'}
-        subtitle={editStudent ? editStudent.registerNumber : 'Register a new student record'}
+        title={editRep ? 'Edit Rep User' : 'Add Rep User'}
+        subtitle={
+          editRep
+            ? `Editing @${editRep.username}`
+            : 'Create a class representative account in Supabase'
+        }
       >
         <form
-          onSubmit={editStudent ? handleEditSubmit : handleCreateSubmit}
+          onSubmit={editRep ? handleEditRepSubmit : handleCreateRepSubmit}
           className="space-y-4"
         >
-          {formError && (
+          {repFormError && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-              {formError}
+              {repFormError}
             </div>
           )}
 
-          {classes.length > 1 && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="repz-label">Class / Department</label>
+              <label className="repz-label">Assigned Class</label>
               <select
-                value={formState.classId}
-                onChange={(e) => setFormState({ ...formState, classId: e.target.value })}
+                value={repForm.classId}
+                onChange={(e) => setRepForm({ ...repForm, classId: e.target.value })}
                 className="repz-input"
               >
                 {classes.map((c) => (
@@ -539,20 +719,32 @@ export const AdminDashboardPage: React.FC = () => {
                 ))}
               </select>
             </div>
-          )}
+
+            <div>
+              <label className="repz-label">Representative Slot</label>
+              <select
+                value={repForm.slot}
+                onChange={(e) => setRepForm({ ...repForm, slot: e.target.value as RepSlot })}
+                className="repz-input"
+              >
+                <option value="Primary Rep">Primary Rep</option>
+                <option value="Co-Rep">Co-Rep</option>
+              </select>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="repz-label">Register Number</label>
+              <label className="repz-label">Username</label>
               <input
                 type="text"
                 required
-                placeholder="e.g. 24CSE001"
-                value={formState.registerNumber}
+                placeholder="e.g. priya.rep"
+                value={repForm.username}
                 onChange={(e) =>
-                  setFormState({ ...formState, registerNumber: e.target.value.toUpperCase() })
+                  setRepForm({ ...repForm, username: e.target.value.toLowerCase() })
                 }
-                className="repz-input font-mono uppercase"
+                className="repz-input font-mono lowercase"
               />
             </div>
 
@@ -560,10 +752,11 @@ export const AdminDashboardPage: React.FC = () => {
               <label className="repz-label">Roll Number</label>
               <input
                 type="text"
-                placeholder="Optional"
-                value={formState.rollNumber}
+                required
+                placeholder="e.g. 24CSE002"
+                value={repForm.rollNumber}
                 onChange={(e) =>
-                  setFormState({ ...formState, rollNumber: e.target.value.toUpperCase() })
+                  setRepForm({ ...repForm, rollNumber: e.target.value.toUpperCase() })
                 }
                 className="repz-input uppercase"
               />
@@ -571,13 +764,13 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="repz-label">Student Name</label>
+            <label className="repz-label">Full Name</label>
             <input
               type="text"
               required
-              placeholder="Full name"
-              value={formState.name}
-              onChange={(e) => setFormState({ ...formState, name: e.target.value })}
+              placeholder="Representative full name"
+              value={repForm.fullName}
+              onChange={(e) => setRepForm({ ...repForm, fullName: e.target.value })}
               className="repz-input"
             />
           </div>
@@ -587,21 +780,48 @@ export const AdminDashboardPage: React.FC = () => {
               <label className="repz-label">Email</label>
               <input
                 type="email"
-                placeholder="Optional"
-                value={formState.email}
-                onChange={(e) => setFormState({ ...formState, email: e.target.value })}
+                required
+                placeholder="rep@college.edu"
+                value={repForm.email}
+                onChange={(e) => setRepForm({ ...repForm, email: e.target.value })}
                 className="repz-input"
               />
             </div>
+
             <div>
               <label className="repz-label">Phone</label>
               <input
                 type="tel"
                 placeholder="Optional"
-                value={formState.phone}
-                onChange={(e) => setFormState({ ...formState, phone: e.target.value })}
+                value={repForm.phone}
+                onChange={(e) => setRepForm({ ...repForm, phone: e.target.value })}
                 className="repz-input"
               />
+            </div>
+          </div>
+
+          <div>
+            <label className="repz-label">
+              {editRep ? 'New Password (leave blank to keep current)' : 'Password'}
+            </label>
+            <div className="relative flex items-center">
+              <input
+                type={showRepPassword ? 'text' : 'password'}
+                required={!editRep}
+                minLength={6}
+                placeholder={editRep ? 'Optional — minimum 6 characters' : 'Minimum 6 characters'}
+                value={repForm.password}
+                onChange={(e) => setRepForm({ ...repForm, password: e.target.value })}
+                className="repz-input pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowRepPassword((prev) => !prev)}
+                className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                aria-label={showRepPassword ? 'Hide password' : 'Show password'}
+              >
+                {showRepPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
           </div>
 
@@ -610,58 +830,58 @@ export const AdminDashboardPage: React.FC = () => {
               type="button"
               variant="outline"
               onClick={() => {
-                setAddModalOpen(false);
-                setEditStudent(null);
+                setAddRepModalOpen(false);
+                setEditRep(null);
               }}
-              disabled={isSaving}
+              disabled={isSavingRep}
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={isSaving}>
-              {isSaving ? 'Saving...' : editStudent ? 'Save Changes' : 'Add Student'}
+            <Button type="submit" variant="primary" disabled={isSavingRep}>
+              {isSavingRep ? 'Saving...' : editRep ? 'Save Changes' : 'Create Rep User'}
             </Button>
           </div>
         </form>
       </Modal>
 
       {/* ===================================================================== */}
-      {/* DELETE CONFIRMATION DIALOG                                            */}
+      {/* DELETE REP USER CONFIRMATION DIALOG                                   */}
       {/* ===================================================================== */}
       <Modal
-        open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        title="Delete Student"
+        open={Boolean(deleteRepTarget)}
+        onClose={() => setDeleteRepTarget(null)}
+        title="Delete Rep User"
         subtitle={
-          deleteTarget
-            ? `${deleteTarget.name} (${deleteTarget.registerNumber})`
+          deleteRepTarget
+            ? `${deleteRepTarget.fullName} (@${deleteRepTarget.username})`
             : ''
         }
       >
         <div className="space-y-4">
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-            Are you sure you want to permanently remove{' '}
+            Are you sure you want to permanently remove Rep user{' '}
             <strong className="text-slate-900 dark:text-white">
-              {deleteTarget?.name}
+              {deleteRepTarget?.fullName}
             </strong>{' '}
-            (<span className="font-mono">{deleteTarget?.registerNumber}</span>)? This action cannot be undone.
+            (<span className="font-mono">@{deleteRepTarget?.username}</span>)? Attendance records and student data will remain intact.
           </p>
 
           <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={isSaving}
+              onClick={() => setDeleteRepTarget(null)}
+              disabled={isSavingRep}
             >
               Cancel
             </Button>
             <Button
               type="button"
               variant="danger"
-              onClick={handleDeleteConfirm}
-              disabled={isSaving}
+              onClick={handleDeleteRepConfirm}
+              disabled={isSavingRep}
             >
-              {isSaving ? 'Deleting...' : 'Confirm Delete'}
+              {isSavingRep ? 'Deleting...' : 'Confirm Delete'}
             </Button>
           </div>
         </div>

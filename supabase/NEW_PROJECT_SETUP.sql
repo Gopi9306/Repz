@@ -978,9 +978,20 @@ create policy "Admins can view all classes"
 on public.classes for select
 using (public.is_current_user_admin());
 
-drop policy if exists "Admins can manage all students" on public.students;
-create policy "Admins can manage all students"
-on public.students for all
+drop policy if exists "Admins can view students for absentees" on public.students;
+create policy "Admins can view students for absentees"
+on public.students for select
+using (public.is_current_user_admin());
+
+drop policy if exists "Admins can manage all representatives" on public.representatives;
+create policy "Admins can manage all representatives"
+on public.representatives for all
+using (public.is_current_user_admin())
+with check (public.is_current_user_admin());
+
+drop policy if exists "Admins can manage all class representatives" on public.class_representatives;
+create policy "Admins can manage all class representatives"
+on public.class_representatives for all
 using (public.is_current_user_admin())
 with check (public.is_current_user_admin());
 

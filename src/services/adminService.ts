@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import type { RepSlot } from '../types';
 
 export interface AdminClassOption {
   id: string;
@@ -8,16 +9,19 @@ export interface AdminClassOption {
   section: string;
 }
 
-export interface AdminStudentRecord {
+export interface AdminRepUserRecord {
   id: string;
+  username: string;
+  email: string;
+  fullName: string;
+  rollNumber: string;
+  phone: string;
+  authUserId?: string;
   classId: string;
   classCode: string;
   department: string;
-  registerNumber: string;
-  name: string;
-  rollNumber: string;
-  email: string;
-  phone: string;
+  slot: RepSlot;
+  createdAt: string;
 }
 
 export interface AdminAbsenteeRecord {
@@ -27,6 +31,14 @@ export interface AdminAbsenteeRecord {
   departmentClass: string;
   attendanceDate: string;
   periodsAbsent: number[];
+}
+
+function formatRpcError(err: { code?: string; message?: string } | null, fallback: string): string {
+  if (!err) return fallback;
+  if (err.code === '42883' || err.code === 'PGRST202') {
+    return 'Rep management RPCs are not installed in Supabase yet. Run migration 20261220000002_admin_rep_users_crud.sql in Supabase SQL Editor.';
+  }
+  return err.message || fallback;
 }
 
 export const adminService = {
@@ -51,175 +63,142 @@ export const adminService = {
     }));
   },
 
-  async getAllStudents(): Promise<AdminStudentRecord[]> {
+  /**
+   * Read all Rep users with their assigned class & representative slot
+   */
+  async getRepUsers(): Promise<AdminRepUserRecord[]> {
     if (!isSupabaseConfigured || !supabase) return [];
 
     const { data, error } = await supabase
-      .from('students')
+      .from('representatives')
       .select(`
-        id, class_id, register_number, name, roll_number, email, phone,
-        class:classes (class_code, department)
+        id, username, email, full_name, roll_number, phone, auth_user_id, created_at,
+        assignments:class_representatives (
+          class_id,
+          slot,
+          class:classes (class_code, department)
+        )
       `)
-      .order('register_number', { ascending: true });
+      .order('created_at', { ascending: true });
 
     if (error) {
-      throw new Error(error.message || 'Failed to fetch student records.');
+      throw new Error(error.message || 'Failed to fetch Rep user accounts.');
     }
 
-    return (data || []).map((d) => {
-      const cls = d.class as unknown as { class_code?: string; department?: string } | null;
+    return (data || []).map((r) => {
+      const assignments =
+        (r.assignments as unknown as Array<{
+          class_id: string;
+          slot: RepSlot;
+          class: { class_code?: string; department?: string } | null;
+        }>) || [];
+      const primary = assignments[0];
       return {
-        id: d.id,
-        classId: d.class_id,
-        classCode: cls?.class_code || '',
-        department: cls?.department || '',
-        registerNumber: d.register_number,
-        name: d.name,
-        rollNumber: d.roll_number || '',
-        email: d.email || '',
-        phone: d.phone || '',
+        id: r.id,
+        username: r.username,
+        email: r.email,
+        fullName: r.full_name,
+        rollNumber: r.roll_number,
+        phone: r.phone || '',
+        authUserId: r.auth_user_id || undefined,
+        classId: primary?.class_id || '',
+        classCode: primary?.class?.class_code || '',
+        department: primary?.class?.department || '',
+        slot: primary?.slot || 'Primary Rep',
+        createdAt: r.created_at,
       };
     });
   },
 
-  async createStudent(payload: {
+  /**
+   * Create a new Rep user account in Supabase Auth + public.representatives + class_representatives
+   */
+  async createRepUser(payload: {
     classId: string;
-    registerNumber: string;
-    name: string;
-    rollNumber?: string;
-    email?: string;
+    slot: RepSlot;
+    username: string;
+    email: string;
+    fullName: string;
+    rollNumber: string;
     phone?: string;
-  }): Promise<AdminStudentRecord> {
+    password: string;
+  }): Promise<void> {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error('Supabase client is not configured.');
     }
 
-    const normalizedRegNo = payload.registerNumber.trim().toUpperCase();
-    const { data: dup } = await supabase
-      .from('students')
-      .select('id, name')
-      .eq('class_id', payload.classId)
-      .ilike('register_number', normalizedRegNo)
-      .maybeSingle();
-
-    if (dup) {
-      throw new Error(`Register Number "${normalizedRegNo}" is already assigned to ${dup.name}.`);
-    }
-
-    const { data, error } = await supabase
-      .from('students')
-      .insert({
-        class_id: payload.classId,
-        register_number: normalizedRegNo,
-        name: payload.name.trim(),
-        roll_number: (payload.rollNumber || '').trim().toUpperCase(),
-        email: (payload.email || '').trim(),
-        phone: (payload.phone || '').trim(),
-      })
-      .select(`
-        id, class_id, register_number, name, roll_number, email, phone,
-        class:classes (class_code, department)
-      `)
-      .single();
-
-    if (error || !data) {
-      throw new Error(error?.message || 'Failed to add student.');
-    }
-
-    const cls = data.class as unknown as { class_code?: string; department?: string } | null;
-    return {
-      id: data.id,
-      classId: data.class_id,
-      classCode: cls?.class_code || '',
-      department: cls?.department || '',
-      registerNumber: data.register_number,
-      name: data.name,
-      rollNumber: data.roll_number || '',
-      email: data.email || '',
-      phone: data.phone || '',
-    };
-  },
-
-  async updateStudent(
-    studentId: string,
-    payload: {
-      classId: string;
-      registerNumber: string;
-      name: string;
-      rollNumber?: string;
-      email?: string;
-      phone?: string;
-    }
-  ): Promise<AdminStudentRecord> {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase client is not configured.');
-    }
-
-    const normalizedRegNo = payload.registerNumber.trim().toUpperCase();
-    const { data: dup } = await supabase
-      .from('students')
-      .select('id, name')
-      .eq('class_id', payload.classId)
-      .ilike('register_number', normalizedRegNo)
-      .neq('id', studentId)
-      .maybeSingle();
-
-    if (dup) {
-      throw new Error(`Register Number "${normalizedRegNo}" is already assigned to ${dup.name}.`);
-    }
-
-    const { data, error } = await supabase
-      .from('students')
-      .update({
-        class_id: payload.classId,
-        register_number: normalizedRegNo,
-        name: payload.name.trim(),
-        roll_number: (payload.rollNumber || '').trim().toUpperCase(),
-        email: (payload.email || '').trim(),
-        phone: (payload.phone || '').trim(),
-      })
-      .eq('id', studentId)
-      .select(`
-        id, class_id, register_number, name, roll_number, email, phone,
-        class:classes (class_code, department)
-      `)
-      .single();
-
-    if (error || !data) {
-      throw new Error(error?.message || 'Failed to update student.');
-    }
-
-    const cls = data.class as unknown as { class_code?: string; department?: string } | null;
-    return {
-      id: data.id,
-      classId: data.class_id,
-      classCode: cls?.class_code || '',
-      department: cls?.department || '',
-      registerNumber: data.register_number,
-      name: data.name,
-      rollNumber: data.roll_number || '',
-      email: data.email || '',
-      phone: data.phone || '',
-    };
-  },
-
-  async deleteStudent(studentId: string): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase client is not configured.');
-    }
-
-    const { error } = await supabase
-      .from('students')
-      .delete()
-      .eq('id', studentId);
+    const { error } = await supabase.rpc('admin_create_rep_user', {
+      p_class_id: payload.classId,
+      p_slot: payload.slot,
+      p_username: payload.username.trim().toLowerCase(),
+      p_email: payload.email.trim().toLowerCase(),
+      p_full_name: payload.fullName.trim(),
+      p_roll_number: payload.rollNumber.trim().toUpperCase(),
+      p_phone: (payload.phone || '').trim(),
+      p_password: payload.password,
+    });
 
     if (error) {
-      throw new Error(error.message || 'Failed to delete student.');
+      throw new Error(formatRpcError(error, 'Failed to create Rep user account.'));
     }
   },
 
   /**
-   * Fetches all students marked absent on the specified date (defaults to today's IST date)
+   * Update an existing Rep user account (and optional password reset) in Supabase
+   */
+  async updateRepUser(
+    repId: string,
+    payload: {
+      classId: string;
+      slot: RepSlot;
+      username: string;
+      email: string;
+      fullName: string;
+      rollNumber: string;
+      phone?: string;
+      newPassword?: string;
+    }
+  ): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { error } = await supabase.rpc('admin_update_rep_user', {
+      p_rep_id: repId,
+      p_class_id: payload.classId,
+      p_slot: payload.slot,
+      p_username: payload.username.trim().toLowerCase(),
+      p_email: payload.email.trim().toLowerCase(),
+      p_full_name: payload.fullName.trim(),
+      p_roll_number: payload.rollNumber.trim().toUpperCase(),
+      p_phone: (payload.phone || '').trim(),
+      p_new_password: payload.newPassword?.trim() || null,
+    });
+
+    if (error) {
+      throw new Error(formatRpcError(error, 'Failed to update Rep user account.'));
+    }
+  },
+
+  /**
+   * Delete a Rep user account from Supabase while preserving attendance & student records
+   */
+  async deleteRepUser(repId: string): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { error } = await supabase.rpc('admin_delete_rep_user', {
+      p_rep_id: repId,
+    });
+
+    if (error) {
+      throw new Error(formatRpcError(error, 'Failed to delete Rep user account.'));
+    }
+  },
+
+  /**
+   * Fetches all students marked absent on the specified date (today in IST)
    * directly from attendance_sessions + attendance_entries + students + classes.
    */
   async getTodaysAbsentees(dateStr: string): Promise<AdminAbsenteeRecord[]> {
@@ -282,5 +261,22 @@ export const adminService = {
         sensitivity: 'base',
       })
     );
+  },
+
+  /**
+   * Updates the currently signed-in Admin's password in Supabase Auth
+   */
+  async changeAdminPassword(newPassword: string): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Failed to update admin password.');
+    }
   },
 };

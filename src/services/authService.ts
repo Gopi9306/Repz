@@ -457,6 +457,11 @@ export async function signInAdminWithUsername(username: string, password: string
   });
 
   if (error) {
+    if (/email\s*not\s*confirmed/i.test(error.message)) {
+      throw new Error(
+        'Admin email is not confirmed in Supabase Auth. Confirm the user in Authentication → Users.'
+      );
+    }
     throw new Error('Invalid admin username or password.');
   }
 
