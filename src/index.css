@@ -41,6 +41,30 @@
   .repz-textarea {
     @apply w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-900 placeholder-slate-400 transition-colors focus:border-[#0878D1] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-[#111B27];
   }
+
+  .repz-logo {
+    @apply block w-auto max-w-full shrink-0 border-0 bg-transparent object-contain shadow-none select-none;
+  }
+
+  .repz-logo-login {
+    @apply h-14 sm:h-16;
+  }
+
+  .repz-logo-sidebar {
+    @apply h-9;
+  }
+
+  .repz-logo-header {
+    @apply h-8 sm:h-9;
+  }
+
+  .repz-logo-splash {
+    @apply h-14 sm:h-16;
+  }
+
+  .repz-logo-icon {
+    @apply h-6;
+  }
 }
 
 @keyframes fadeSlideIn {

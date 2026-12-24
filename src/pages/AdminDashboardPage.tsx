@@ -6,7 +6,6 @@ import {
   Edit2,
   Eye,
   EyeOff,
-  GraduationCap,
   KeyRound,
   LogOut,
   Moon,
@@ -16,6 +15,7 @@ import {
   UserPlus,
   UserX,
 } from 'lucide-react';
+import { RepzLogo } from '../components/ui/RepzLogo';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -332,10 +332,8 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Top Admin Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#111B27]/95">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0878D1] text-white shadow-xs">
-              <GraduationCap className="h-5 w-5" />
-            </div>
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <RepzLogo variant="header" alt="Repz Official Logo" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="truncate font-display text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-white">

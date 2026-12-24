@@ -4,7 +4,6 @@ import {
   Bell,
   CheckCircle2,
   ChevronDown,
-  GraduationCap,
   LogOut,
   Moon,
   Settings,
@@ -14,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useRemindersQuery } from '../../hooks/useRepzQueries';
 import { Avatar } from '../ui/Avatar';
+import { RepzLogo } from '../ui/RepzLogo';
 
 interface TopAppBarProps {
   title: string;
@@ -58,13 +58,13 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#111B27]/95">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         {/* Left: Mobile Brand + Title / Desktop Page Title */}
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <Link
             to="/dashboard"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0866D6] text-white shadow-sm lg:hidden"
+            className="flex shrink-0 items-center lg:hidden"
             aria-label="Repz Home"
           >
-            <GraduationCap className="h-5 w-5" />
+            <RepzLogo variant="header" alt="Repz Official Logo" />
           </Link>
           <div className="min-w-0">
             <div className="flex items-center gap-2">

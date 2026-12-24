@@ -19,6 +19,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
+import { RepzLogo } from '../components/ui/RepzLogo';
 
 export const LoginPage: React.FC = () => {
   const {
@@ -220,42 +221,15 @@ export const LoginPage: React.FC = () => {
         {/* Centered White Login Card */}
         <main className="relative z-10 mx-auto w-full max-w-[390px]">
           <div className="box-border w-full rounded-[22px] border border-white/80 bg-[#F8FAFC] px-5 py-6 shadow-[0_22px_50px_rgba(7,16,35,0.45)] min-[360px]:rounded-[24px] min-[360px]:px-6 min-[360px]:py-6 sm:px-8 sm:py-8 dark:border-slate-700/80 dark:bg-[#111B27]">
-            {/* Graduation Cap Logo (Clickable to toggle Admin Login mode) */}
+            {/* Official Repz Logo (Clickable to toggle Admin Login mode) */}
             <div className="flex flex-col items-center text-center">
               <button
                 type="button"
                 onClick={handleToggleAdminMode}
-                className="group flex h-13 w-15 items-center justify-center rounded-2xl transition-transform hover:scale-105 active:scale-95 sm:h-14 sm:w-16 cursor-pointer focus:outline-none"
+                className="group flex items-center justify-center rounded-2xl p-1 transition-transform hover:scale-105 active:scale-95 cursor-pointer focus:outline-none"
                 aria-label="Repz Logo"
               >
-                <svg
-                  viewBox="0 0 64 52"
-                  className="h-11 w-13 drop-shadow-xs sm:h-12 sm:w-14"
-                  aria-hidden="true"
-                >
-                  {/* Mortarboard top */}
-                  <polygon
-                    points="32,4 4,18 32,32 60,18"
-                    className="fill-[#192B4D] dark:fill-[#3B82F6]"
-                  />
-                  {/* Cap base */}
-                  <path
-                    d="M16,25.5 L16,37 C16,41.5 23.2,45 32,45 C40.8,45 48,41.5 48,37 L48,25.5 L32,33.5 Z"
-                    className="fill-[#192B4D] dark:fill-[#2563EB]"
-                  />
-                  {/* Golden Tassel */}
-                  <path
-                    d="M52,21.5 L52,36"
-                    stroke="#EAB34B"
-                    strokeWidth="2.8"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="52" cy="38.5" r="3" fill="#EAB34B" />
-                  <path
-                    d="M49.5,39.5 L49,45.5 L55,45.5 L54.5,39.5 Z"
-                    fill="#EAB34B"
-                  />
-                </svg>
+                <RepzLogo variant="login" alt="Repz Official Logo" />
               </button>
 
               <h1 className="mt-2 font-display text-[19px] font-extrabold tracking-tight text-[#142342] min-[360px]:text-[21px] sm:text-2xl dark:text-white">

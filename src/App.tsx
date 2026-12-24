@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { queryClient } from './lib/queryClient';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { RepzLogo } from './components/ui/RepzLogo';
 import { isPersistedSessionExpiredNow } from './utils/sessionWindow';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppShell } from './components/layout/AppShell';
@@ -60,7 +61,8 @@ const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F3F6FA] dark:bg-[#0B111A]">
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-[#0878D1]" />
+          <RepzLogo variant="splash" alt="Repz Official Logo" />
+          <Loader2 className="h-6 w-6 animate-spin text-[#0878D1]" />
           <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
             Verifying representative credentials...
           </p>
@@ -95,7 +97,8 @@ const AdminProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F3F6FA] dark:bg-[#0B111A]">
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-[#0878D1]" />
+          <RepzLogo variant="splash" alt="Repz Official Logo" />
+          <Loader2 className="h-6 w-6 animate-spin text-[#0878D1]" />
           <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
             Verifying administrator credentials...
           </p>
@@ -121,7 +124,10 @@ const PublicLoginRoute: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F3F6FA] dark:bg-[#0B111A]">
-        <Loader2 className="h-8 w-8 animate-spin text-[#0878D1]" />
+        <div className="flex flex-col items-center gap-3">
+          <RepzLogo variant="splash" alt="Repz Official Logo" />
+          <Loader2 className="h-6 w-6 animate-spin text-[#0878D1]" />
+        </div>
       </div>
     );
   }

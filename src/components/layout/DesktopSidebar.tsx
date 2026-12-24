@@ -1,8 +1,9 @@
 import React from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, GraduationCap, Layers, LogOut, Moon, Sun } from 'lucide-react';
+import { ChevronDown, Layers, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { RepzLogo } from '../ui/RepzLogo';
 import { isNavItemActive, NAV_ITEMS } from './navConfig';
 
 export const DesktopSidebar: React.FC = () => {
@@ -20,9 +21,7 @@ export const DesktopSidebar: React.FC = () => {
     <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col border-r border-[#081A3A] bg-[#0B2249] text-white dark:border-slate-800 dark:bg-[#071630]">
       {/* Brand */}
       <div className="flex h-16 items-center gap-3 px-5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/12 text-white ring-1 ring-white/15">
-          <GraduationCap className="h-5 w-5" />
-        </div>
+        <RepzLogo variant="sidebar" alt="Repz Official Logo" />
         <div className="min-w-0">
           <span className="font-display text-base font-extrabold tracking-tight text-white">
             Repz

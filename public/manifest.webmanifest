@@ -1,0 +1,17 @@
+{
+  "name": "Repz — Class Representative Attendance",
+  "short_name": "Repz",
+  "description": "Class Representative attendance, timetable, academic calendar, and reminders portal.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B2249",
+  "theme_color": "#0878D1",
+  "icons": [
+    {
+      "src": "/repz-logo.png",
+      "sizes": "360x360",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
