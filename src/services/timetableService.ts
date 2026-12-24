@@ -57,17 +57,31 @@ function formatFacultyFromAllocations(allocations?: PeriodAllocation[]): string 
   return labels.join(', ');
 }
 
-// Standard period timings (supports up to 8 periods/day)
+export const TIMETABLE_PERIOD_COUNT = 5;
+
+// Standard 5-period timetable structure (Periods 1–5)
 export const DEFAULT_PERIOD_TIMES = [
-  { periodNumber: 1, startTime: '09:00 AM', endTime: '09:50 AM' },
-  { periodNumber: 2, startTime: '10:00 AM', endTime: '10:50 AM' },
-  { periodNumber: 3, startTime: '11:10 AM', endTime: '12:00 PM' },
-  { periodNumber: 4, startTime: '01:30 PM', endTime: '02:20 PM' },
-  { periodNumber: 5, startTime: '02:30 PM', endTime: '03:20 PM' },
-  { periodNumber: 6, startTime: '03:30 PM', endTime: '04:20 PM' },
-  { periodNumber: 7, startTime: '04:25 PM', endTime: '05:15 PM' },
-  { periodNumber: 8, startTime: '05:20 PM', endTime: '06:10 PM' },
-];
+  { periodNumber: 1, startTime: '8:30 AM', endTime: '9:25 AM' },
+  { periodNumber: 2, startTime: '9:25 AM', endTime: '10:20 AM' },
+  { periodNumber: 3, startTime: '10:20 AM', endTime: '11:15 AM' },
+  { periodNumber: 4, startTime: '11:30 AM', endTime: '12:25 PM' },
+  { periodNumber: 5, startTime: '12:25 PM', endTime: '1:00 PM' },
+] as const;
+
+export function getDefaultPeriodTiming(periodNumber: number): {
+  periodNumber: number;
+  startTime: string;
+  endTime: string;
+  label: string;
+} {
+  const found =
+    DEFAULT_PERIOD_TIMES.find((t) => t.periodNumber === periodNumber) ||
+    DEFAULT_PERIOD_TIMES[0];
+  return {
+    ...found,
+    label: `${found.startTime} – ${found.endTime}`,
+  };
+}
 
 export const timetableService = {
   /**
@@ -772,39 +786,42 @@ export const timetableService = {
           .order('period_number', { ascending: true });
 
         if (!error && data !== null) {
-          const mapped = data.map((d) => {
-            const { allocations, plainNotes } = parsePeriodNotes(d.notes);
-            const uniqueCourses = allocations
-              ? Array.from(new Map(allocations.map((a) => [a.courseCode, a])).values())
-              : [];
-            const combinedCode =
-              uniqueCourses.length > 1
-                ? uniqueCourses.map((c) => c.courseAbbreviation || c.courseCode).join(' / ')
-                : d.subject?.code || uniqueCourses[0]?.courseCode || '';
-            const combinedName =
-              uniqueCourses.length > 1
-                ? uniqueCourses.map((c) => c.courseTitle).join(' / ')
-                : d.subject?.name || uniqueCourses[0]?.courseTitle || '';
+          const mapped = data
+            .filter((d) => d.period_number >= 1 && d.period_number <= TIMETABLE_PERIOD_COUNT)
+            .map((d) => {
+              const { allocations, plainNotes } = parsePeriodNotes(d.notes);
+              const uniqueCourses = allocations
+                ? Array.from(new Map(allocations.map((a) => [a.courseCode, a])).values())
+                : [];
+              const combinedCode =
+                uniqueCourses.length > 1
+                  ? uniqueCourses.map((c) => c.courseAbbreviation || c.courseCode).join(' / ')
+                  : d.subject?.code || uniqueCourses[0]?.courseCode || '';
+              const combinedName =
+                uniqueCourses.length > 1
+                  ? uniqueCourses.map((c) => c.courseTitle).join(' / ')
+                  : d.subject?.name || uniqueCourses[0]?.courseTitle || '';
 
-            const allocFaculty = formatFacultyFromAllocations(allocations);
+              const allocFaculty = formatFacultyFromAllocations(allocations);
+              const canonicalTime = getDefaultPeriodTiming(d.period_number);
 
-            return {
-              id: d.id,
-              semesterId: d.semester_id,
-              dayOrderId: d.day_order_id,
-              periodNumber: d.period_number,
-              startTime: d.start_time,
-              endTime: d.end_time,
-              subjectId: d.subject_id || undefined,
-              subjectCode: combinedCode,
-              subjectName: combinedName,
-              sessionType: (d.subject?.session_type as PeriodSlot['sessionType']) || 'Lecture',
-              facultyName: allocFaculty || d.subject?.faculty_name || '',
-              allocations,
-              room: d.room || 'LH-302',
-              notes: plainNotes,
-            };
-          });
+              return {
+                id: d.id,
+                semesterId: d.semester_id,
+                dayOrderId: d.day_order_id,
+                periodNumber: d.period_number,
+                startTime: canonicalTime.startTime,
+                endTime: canonicalTime.endTime,
+                subjectId: d.subject_id || undefined,
+                subjectCode: combinedCode,
+                subjectName: combinedName,
+                sessionType: (d.subject?.session_type as PeriodSlot['sessionType']) || 'Lecture',
+                facultyName: allocFaculty || d.subject?.faculty_name || '',
+                allocations,
+                room: d.room || 'LH-302',
+                notes: plainNotes,
+              };
+            });
           localStorage.setItem(`${STORAGE_PREFIX}period_slots_${semesterId}`, JSON.stringify(mapped));
           return mapped;
         }

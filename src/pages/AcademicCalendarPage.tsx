@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowLeft,
   Calendar,
   CalendarCheck,
   CalendarDays,
@@ -459,6 +461,15 @@ export const AcademicCalendarPage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      <div>
+        <Link
+          to="/schedule"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0878D1] transition-colors hover:underline dark:text-[#66B8FA]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to Academic Schedule
+        </Link>
+      </div>
       {/* ========================================================================= */}
       {/* 1. COMPACT CALENDAR TOOLBAR & ACADEMIC YEAR SELECTOR                      */}
       {/* ========================================================================= */}

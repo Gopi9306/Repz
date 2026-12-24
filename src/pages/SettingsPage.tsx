@@ -1,9 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   BellRing,
+  CheckCircle2,
   Copy,
   Database,
+  Eye,
+  EyeOff,
+  KeyRound,
   LogOut,
   Moon,
   ShieldCheck,
@@ -20,14 +25,100 @@ import { Card } from '../components/ui/Card';
 import { Toast } from '../components/ui/Toast';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
 
+const WEAK_PASSWORDS = new Set([
+  '123456',
+  '1234567',
+  '12345678',
+  '123456789',
+  'password',
+  'password1',
+  'qwerty',
+  'qwerty123',
+  'abc123',
+  'repz123',
+]);
+
 export const SettingsPage: React.FC = () => {
-  const { activeRep, coRep, classProfile, signOut } = useAuth();
+  const { activeRep, coRep, classProfile, signOut, changeOwnPassword } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
 
   const [coRepAlerts, setCoRepAlerts] = useState(true);
   const [periodReminders, setPeriodReminders] = useState(true);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Representative Change Password form state (New Password & Confirm New Password only)
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+
+  const validatePasswordForm = (): string | null => {
+    if (!newPassword) {
+      return 'New password is required.';
+    }
+    if (!newPassword.trim()) {
+      return 'New password cannot be blank or spaces only.';
+    }
+    if (newPassword.length < 6) {
+      return 'New password must be at least 6 characters long.';
+    }
+    if (newPassword.length > 72) {
+      return 'New password must be 72 characters or fewer.';
+    }
+    if (/^(.)\1+$/.test(newPassword)) {
+      return 'Please choose a stronger password without repeating a single character.';
+    }
+    const lowerNew = newPassword.trim().toLowerCase();
+    if (WEAK_PASSWORDS.has(lowerNew)) {
+      return 'This password is too common. Please choose a more secure password.';
+    }
+    if (
+      (activeRep.username && lowerNew === activeRep.username.toLowerCase()) ||
+      (activeRep.email && lowerNew === activeRep.email.toLowerCase())
+    ) {
+      return 'New password cannot be the same as your username or email.';
+    }
+    if (!confirmNewPassword) {
+      return 'Please confirm your new password.';
+    }
+    if (newPassword !== confirmNewPassword) {
+      return 'New Password and Confirm New Password do not match.';
+    }
+    return null;
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(null);
+
+    const validationError = validatePasswordForm();
+    if (validationError) {
+      setPasswordError(validationError);
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    try {
+      await changeOwnPassword(newPassword);
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
+      setPasswordSuccess('Your password has been updated. Use your new password for future logins.');
+      setToastMsg('Password updated successfully.');
+    } catch (err: unknown) {
+      setPasswordError(
+        err instanceof Error ? err.message : 'Unable to update password. Please try again.'
+      );
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  };
 
   const handleCopyCode = async () => {
     try {
@@ -185,6 +276,133 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div className="space-y-5 lg:col-span-6">
+          {/* Change Password (Own Account Only) */}
+          <Card padding="none" className="overflow-hidden">
+            <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+              <KeyRound className="h-4.5 w-4.5 shrink-0 text-[#0878D1]" />
+              <div className="min-w-0">
+                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Change Password
+                </h3>
+                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                  Update login password for {activeRep.fullName}
+                  {activeRep.username ? ` (@${activeRep.username})` : ''}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleChangePasswordSubmit} noValidate className="space-y-4 p-4 sm:p-5">
+              {passwordError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{passwordError}</span>
+                </div>
+              )}
+
+              {passwordSuccess && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                >
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{passwordSuccess}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="rep-new-password" className="repz-label">
+                    New Password
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id="rep-new-password"
+                      name="new-password"
+                      type={showNewPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      aria-required="true"
+                      value={newPassword}
+                      onChange={(e) => {
+                        setNewPassword(e.target.value);
+                        if (passwordError) setPasswordError(null);
+                        if (passwordSuccess) setPasswordSuccess(null);
+                      }}
+                      placeholder="Enter new password"
+                      className="repz-input pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                    >
+                      {showNewPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="rep-confirm-password" className="repz-label">
+                    Confirm New Password
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id="rep-confirm-password"
+                      name="confirm-new-password"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      aria-required="true"
+                      value={confirmNewPassword}
+                      onChange={(e) => {
+                        setConfirmNewPassword(e.target.value);
+                        if (passwordError) setPasswordError(null);
+                        if (passwordSuccess) setPasswordSuccess(null);
+                      }}
+                      placeholder="Confirm new password"
+                      className="repz-input pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      aria-label={
+                        showConfirmPassword ? 'Hide confirm new password' : 'Show confirm new password'
+                      }
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Minimum 6 characters. Changes only your own account password.
+                </p>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={isUpdatingPassword}
+                  className="shrink-0 self-start sm:self-auto"
+                >
+                  {isUpdatingPassword ? 'Updating...' : 'Update Password'}
+                </Button>
+              </div>
+            </form>
+          </Card>
+
           {/* Notification & Register Preferences */}
           <Card padding="none" className="overflow-hidden">
             <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">

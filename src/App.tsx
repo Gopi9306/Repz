@@ -12,6 +12,9 @@ import { LoginPage } from './pages/LoginPage';
 
 // Lazy-load secondary & heavy-dependency routes (PDF.js, Tesseract OCR, XLSX)
 // so initial navigation to Dashboard and Attendance stays instant.
+const AcademicSchedulePage = lazy(() =>
+  import('./pages/AcademicSchedulePage').then((m) => ({ default: m.AcademicSchedulePage }))
+);
 const TimetableSetupPage = lazy(() =>
   import('./pages/TimetableSetupPage').then((m) => ({ default: m.TimetableSetupPage }))
 );
@@ -144,6 +147,14 @@ export function App() {
               >
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/attendance" element={<AttendancePage />} />
+                <Route
+                  path="/schedule"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <AcademicSchedulePage />
+                    </Suspense>
+                  }
+                />
                 <Route
                   path="/timetable"
                   element={

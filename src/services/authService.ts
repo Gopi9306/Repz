@@ -164,7 +164,7 @@ export async function requestPasswordReset(usernameOrEmail: string): Promise<{ s
 }
 
 /**
- * Updates representative's password when authenticated or after recovery.
+ * Updates the currently authenticated user's password in Supabase Auth.
  */
 export async function updatePassword(newPassword: string) {
   if (!isSupabaseConfigured || !supabase) {
@@ -180,6 +180,58 @@ export async function updatePassword(newPassword: string) {
   }
 
   return data;
+}
+
+/**
+ * Securely updates the authenticated representative's own password via Supabase Auth.
+ * Backend authorization is enforced by Supabase Auth's JWT session (auth.uid())
+ * and verified against public.representatives under RLS, ensuring a representative
+ * can only update their own password and cannot alter usernames or other accounts.
+ */
+export async function changeRepresentativePassword(newPassword: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured. Password updates require a connected backend.');
+  }
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+
+  // Verify the authenticated Supabase user is an authorized representative (RLS enforced)
+  const filter = user.email
+    ? `auth_user_id.eq.${user.id},email.ilike.${user.email}`
+    : `auth_user_id.eq.${user.id}`;
+
+  const { data: repRow, error: repError } = await supabase
+    .from('representatives')
+    .select('id')
+    .or(filter)
+    .maybeSingle();
+
+  if (repError || !repRow) {
+    throw new Error('Unauthorized: Only an authorized representative can change their own password.');
+  }
+
+  // Supabase Auth hashes the password on the server (auth.users) strictly for auth.uid()
+  const { error: updateError } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+
+  if (updateError) {
+    const code = (updateError as { code?: string }).code;
+    if (
+      code === 'same_password' ||
+      /different from the old password/i.test(updateError.message)
+    ) {
+      throw new Error('New password must be different from your current password.');
+    }
+    throw new Error(updateError.message || 'Failed to update password.');
+  }
 }
 
 /**

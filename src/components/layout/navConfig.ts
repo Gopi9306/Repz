@@ -1,6 +1,5 @@
 import {
   Bell,
-  CalendarClock,
   CalendarDays,
   CheckSquare,
   History,
@@ -18,6 +17,7 @@ export interface NavItem {
   subtitle: string;
   icon: LucideIcon;
   badge?: string;
+  activeMatchPaths?: string[];
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -30,28 +30,21 @@ export const NAV_ITEMS: NavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    path: '/schedule',
+    label: 'Academic Schedule',
+    shortLabel: 'Schedule',
+    title: 'Academic Schedule',
+    subtitle: 'Timetable & college calendar management',
+    icon: CalendarDays,
+    activeMatchPaths: ['/schedule', '/timetable', '/calendar'],
+  },
+  {
     path: '/attendance',
     label: 'Attendance',
     shortLabel: 'Mark',
     title: 'Mark Attendance',
     subtitle: 'Tap students to mark present or absent',
     icon: CheckSquare,
-  },
-  {
-    path: '/timetable',
-    label: 'Timetable Setup',
-    shortLabel: 'Timetable',
-    title: 'Timetable Setup',
-    subtitle: 'Manage weekly class periods & rooms',
-    icon: CalendarClock,
-  },
-  {
-    path: '/calendar',
-    label: 'Academic Calendar',
-    shortLabel: 'Calendar',
-    title: 'Academic Calendar & Day Orders',
-    subtitle: 'Import college calendars, verify day orders & overrides',
-    icon: CalendarDays,
   },
   {
     path: '/students',
@@ -88,3 +81,25 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 export const PRIMARY_MOBILE_PATHS = ['/dashboard', '/attendance', '/reminders', '/history'];
+
+export function isNavItemActive(item: NavItem, pathname: string): boolean {
+  const candidates = item.activeMatchPaths || [item.path];
+  return candidates.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+export function getPageHeaderMeta(pathname: string): { title: string; subtitle: string } {
+  if (pathname.startsWith('/timetable')) {
+    return {
+      title: 'Timetable Setup',
+      subtitle: 'Manage weekly class periods & rooms',
+    };
+  }
+  if (pathname.startsWith('/calendar')) {
+    return {
+      title: 'College Calendar',
+      subtitle: 'Import college calendars, verify day orders & overrides',
+    };
+  }
+  const matched = NAV_ITEMS.find((item) => isNavItemActive(item, pathname)) ?? NAV_ITEMS[0];
+  return { title: matched.title, subtitle: matched.subtitle };
+}

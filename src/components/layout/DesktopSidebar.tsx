@@ -1,16 +1,15 @@
 import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
-import { GraduationCap, LogOut, Moon, Sun } from 'lucide-react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronDown, GraduationCap, Layers, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { Avatar } from '../ui/Avatar';
-import { NAV_ITEMS } from './navConfig';
+import { isNavItemActive, NAV_ITEMS } from './navConfig';
 
 export const DesktopSidebar: React.FC = () => {
-  const { activeRep, coRep, classProfile, signOut } = useAuth();
+  const { activeRep, classProfile, signOut } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
-  const hasCoRep = Boolean(coRep.id && !coRep.id.startsWith('unassigned'));
+  const location = useLocation();
 
   const handleSignOut = async () => {
     await signOut();
@@ -18,122 +17,118 @@ export const DesktopSidebar: React.FC = () => {
   };
 
   return (
-    <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col border-r border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#111B27]">
+    <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col border-r border-[#081A3A] bg-[#0B2249] text-white dark:border-slate-800 dark:bg-[#071630]">
       {/* Brand */}
-      <div className="flex h-16 items-center gap-3 border-b border-slate-100 px-5 dark:border-slate-800">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0878D1] text-white shadow-xs">
+      <div className="flex h-16 items-center gap-3 px-5">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/12 text-white ring-1 ring-white/15">
           <GraduationCap className="h-5 w-5" />
         </div>
         <div className="min-w-0">
-          <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <span className="font-display text-base font-extrabold tracking-tight text-white">
             Repz
           </span>
-          <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="truncate text-[11px] text-slate-300/80">
             Class Attendance Desk
           </p>
         </div>
       </div>
 
-      {/* Compact Assigned Class Pill */}
-      <div className="px-3.5 pt-3.5 pb-1.5">
-        <div className="rounded-xl border border-[#0878D1]/15 bg-[#EAF4FC]/60 px-3 py-2.5 dark:border-[#0878D1]/25 dark:bg-[#0878D1]/12">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-display text-xs font-bold text-[#005A9E] dark:text-[#7CC4FA]">
-              {classProfile.classCode}
-            </span>
-            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              {classProfile.semester}
-            </span>
-          </div>
-          <p className="mt-1 truncate text-[11px] text-slate-600 dark:text-slate-400">
-            {hasCoRep ? `Shared with ${coRep.fullName}` : 'Single Rep Active'}
-          </p>
-        </div>
-      </div>
-
       {/* Navigation Links */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2" aria-label="Primary Navigation">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3.5 py-2" aria-label="Primary Navigation">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
+          const itemActive = isNavItemActive(item, location.pathname);
           return (
             <NavLink
               key={item.path}
               to={item.path}
-              className={({ isActive }) =>
-                `group flex items-center justify-between rounded-full px-3.5 py-2.5 text-sm font-medium transition-all duration-150 ${
-                  isActive
-                    ? 'bg-[#EAF4FC] text-[#005A9E] font-semibold dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]'
-                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#172434] dark:hover:text-white'
+              className={() =>
+                `group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150 ${
+                  itemActive
+                    ? 'bg-[#0866D6] text-white font-semibold shadow-sm'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
                 }`
               }
             >
-              {({ isActive }) => (
-                <>
-                  <span className="flex items-center gap-3 min-w-0">
-                    <Icon
-                      className={`h-4.5 w-4.5 shrink-0 transition-colors ${
-                        isActive
-                          ? 'text-[#0878D1] dark:text-[#66B8FA]'
-                          : 'text-slate-400 group-hover:text-slate-700 dark:text-slate-400 dark:group-hover:text-slate-200'
-                      }`}
-                    />
-                    <span className="truncate">{item.label}</span>
+              <>
+                <span className="flex min-w-0 items-center gap-3">
+                  <Icon
+                    className={`h-4.5 w-4.5 shrink-0 transition-colors ${
+                      itemActive ? 'text-white' : 'text-slate-300/80 group-hover:text-white'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      itemActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-white/10 text-slate-200'
+                    }`}
+                  >
+                    {item.badge}
                   </span>
-                  {item.badge && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                        isActive
-                          ? 'bg-[#0878D1] text-white'
-                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </>
-              )}
+                )}
+              </>
             </NavLink>
           );
         })}
+
+        {/* Class / Section Indicator (Matching reference sidebar Class block) */}
+        <div className="pt-5">
+          <p className="px-2 pb-2 text-[11px] font-medium text-slate-400">Class</p>
+          <Link
+            to="/settings"
+            className="flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-medium text-white transition-colors hover:bg-white/10"
+            title={`${classProfile.classCode} • ${classProfile.semester} (${activeRep.slot})`}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Layers className="h-4 w-4 shrink-0 text-slate-300" />
+              <span className="truncate">
+                {classProfile.classCode} ({classProfile.semester})
+              </span>
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+          </Link>
+        </div>
       </nav>
 
-      {/* Active Rep Footer */}
-      <div className="border-t border-slate-100 p-3.5 dark:border-slate-800">
-        <div className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50/90 p-2.5 dark:bg-[#0E1621]">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Avatar name={activeRep.fullName} size="sm" variant="primary" online />
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {activeRep.fullName}
-              </p>
-              <p
-                className="truncate text-[11px] text-slate-500 dark:text-slate-400"
-                title={`${activeRep.slot} • ${activeRep.rollNumber}`}
+      {/* Bottom Theme Toggle & Sign Out Footer */}
+      <div className="border-t border-white/10 px-4 py-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="flex items-center gap-2.5 rounded-xl py-1 pr-2 text-xs font-medium text-slate-200 transition-colors hover:text-white cursor-pointer"
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-label="Toggle theme"
+          >
+            <span
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                isDark ? 'bg-[#0866D6]' : 'bg-white/25'
+              }`}
+            >
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-full bg-white text-[#0B2249] shadow-xs transition-transform ${
+                  isDark ? 'translate-x-5' : 'translate-x-0'
+                }`}
               >
-                {activeRep.slot}
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-white hover:text-[#0878D1] dark:text-slate-400 dark:hover:bg-[#172434] dark:hover:text-[#7CC4FA] cursor-pointer"
-              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label="Toggle theme"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 cursor-pointer"
-              title="Sign out"
-              aria-label="Sign out"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          </div>
+                {isDark ? <Moon className="h-3 w-3" /> : <Sun className="h-3 w-3" />}
+              </span>
+            </span>
+            <span>{isDark ? 'Dark Mode' : 'Light Mode'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+            title="Sign out"
+            aria-label="Sign out"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </aside>

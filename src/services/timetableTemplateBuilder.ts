@@ -1,5 +1,6 @@
 import type ExcelJS from 'exceljs';
 import type { DayOrder, PeriodSlot, Semester, Subject } from '../types';
+import { DEFAULT_PERIOD_TIMES, getDefaultPeriodTiming } from './timetableService';
 
 export const TIMETABLE_WORKBOOK_FILENAME = 'Repz_Timetable_Sample_Format.xlsx';
 
@@ -19,6 +20,7 @@ export const TIMETABLE_COLUMNS = [
   'Class',
   'Day Order',
   'Period No.',
+  'Timing',
   'Course Abbreviation',
   'Course Code',
   'Course Title',
@@ -51,6 +53,9 @@ export const INSTRUCTIONS_COLUMNS = [
 
 export const ALLOWED_DAY_ORDERS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 export const ALLOWED_PERIODS = ['1', '2', '3', '4', '5'] as const;
+export const ALLOWED_TIMINGS = DEFAULT_PERIOD_TIMES.map(
+  (t) => `${t.startTime} – ${t.endTime}`
+);
 export const ALLOWED_SESSION_TYPES = ['Theory', 'Practical', 'Elective'] as const;
 
 const MAX_DATA_ROW = 1000;
@@ -94,18 +99,18 @@ function createBaseFourSheets(Excel: typeof ExcelJS) {
   wb.created = new Date();
   wb.modified = new Date();
 
-  // Sheet 1: Timetable (exact 12 columns)
+  // Sheet 1: Timetable (exact 13 columns)
   const wsTimetable = wb.addWorksheet(TIMETABLE_SHEET_NAMES.timetable, {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
-  const ttWidths = [28, 14, 12, 12, 20, 15, 36, 15, 16, 15, 26, 36];
+  const ttWidths = [28, 14, 12, 12, 24, 20, 15, 36, 15, 16, 15, 26, 36];
   wsTimetable.columns = TIMETABLE_COLUMNS.map((header, i) => ({
     header,
     key: `col_${i}`,
     width: ttWidths[i] || 18,
   }));
   styleHeaderRow(wsTimetable.getRow(1), '0878D1');
-  wsTimetable.autoFilter = 'A1:L1';
+  wsTimetable.autoFilter = 'A1:M1';
 
   // Dropdown validations on Sheet 1
   applyRangeValidation(wsTimetable, `C2:C${MAX_DATA_ROW}`, {
@@ -123,12 +128,22 @@ function createBaseFourSheets(Excel: typeof ExcelJS) {
     allowBlank: true,
     formulae: [`"${ALLOWED_PERIODS.join(',')}"`],
     showErrorMessage: true,
-    errorStyle: 'warning',
+    errorStyle: 'stop',
     errorTitle: 'Period No.',
-    error: 'Select Period 1–5 (or enter 6–8 if used).',
+    error: 'Select Period 1–5.',
   });
 
-  applyRangeValidation(wsTimetable, `F2:F${MAX_DATA_ROW}`, {
+  applyRangeValidation(wsTimetable, `E2:E${MAX_DATA_ROW}`, {
+    type: 'list',
+    allowBlank: true,
+    formulae: [`"${ALLOWED_TIMINGS.join(',')}"`],
+    showErrorMessage: true,
+    errorStyle: 'warning',
+    errorTitle: 'Period Timing',
+    error: 'Select a valid period timing (automatically assigned from Period No. during upload).',
+  });
+
+  applyRangeValidation(wsTimetable, `G2:G${MAX_DATA_ROW}`, {
     type: 'list',
     allowBlank: true,
     formulae: [`'${TIMETABLE_SHEET_NAMES.courseMaster}'!$B$2:$B$${MAX_DATA_ROW}`],
@@ -138,7 +153,7 @@ function createBaseFourSheets(Excel: typeof ExcelJS) {
     error: 'Select a Course Code listed in Course Master.',
   });
 
-  applyRangeValidation(wsTimetable, `H2:H${MAX_DATA_ROW}`, {
+  applyRangeValidation(wsTimetable, `I2:I${MAX_DATA_ROW}`, {
     type: 'list',
     allowBlank: true,
     formulae: [`"${ALLOWED_SESSION_TYPES.join(',')}"`],
@@ -148,7 +163,7 @@ function createBaseFourSheets(Excel: typeof ExcelJS) {
     error: 'Session Type must be Theory, Practical, or Elective.',
   });
 
-  applyRangeValidation(wsTimetable, `J2:J${MAX_DATA_ROW}`, {
+  applyRangeValidation(wsTimetable, `K2:K${MAX_DATA_ROW}`, {
     type: 'list',
     allowBlank: true,
     formulae: [`'${TIMETABLE_SHEET_NAMES.facultyMaster}'!$A$2:$A$${MAX_DATA_ROW}`],
@@ -211,7 +226,8 @@ function createBaseFourSheets(Excel: typeof ExcelJS) {
     ['Timetable -> Academic Period', 'Yes', 'Academic term/semester label (e.g. Nov 2026 - Apr 2027 or 2026-2027 Sem I). Repz auto-detects term name and dates.', 'Nov 2026 - Apr 2027'],
     ['Timetable -> Class', 'Yes', 'Target class code or section.', 'I MCA'],
     ['Timetable -> Day Order', 'Yes', 'Day order letter (A–F dropdown, or custom code).', 'A'],
-    ['Timetable -> Period No.', 'Yes', 'Period number (1–5 dropdown, supports up to 8).', '1'],
+    ['Timetable -> Period No.', 'Yes', 'Period number (1–5 dropdown).', '1'],
+    ['Timetable -> Timing', 'Optional', 'Period timing automatically assigned from Period No. (P1: 8:30 AM – 9:25 AM, P2: 9:25 AM – 10:20 AM, P3: 10:20 AM – 11:15 AM, P4: 11:30 AM – 12:25 PM, P5: 12:25 PM – 1:00 PM).', '8:30 AM – 9:25 AM'],
     ['Timetable -> Course Abbreviation', 'Optional', 'Short subject abbreviation shown on mobile cards & period pills.', 'ADS'],
     ['Timetable -> Course Code', 'Yes', 'Official course code (must match Course Master for validation).', '26MCA101'],
     ['Timetable -> Course Title', 'Yes', 'Full course title (auto-resolved from Course Master if omitted).', 'Advanced Data Structures'],
@@ -267,17 +283,19 @@ export async function buildSampleTimetableWorkbook(): Promise<ExcelJS.Workbook> 
     ['ML', '26MCAE1B', 'Machine Learning [EXAMPLE]', 'Elective', '[EXAMPLE] Elective Group B option'],
   ]);
 
-  // Sample Timetable rows demonstrating Theory, Practical + Multi-Faculty + Batches, and Electives
+  // Sample Timetable rows demonstrating Theory, Practical + Multi-Faculty + Batches, Electives, and Period 1–5 Timings
   const samplePeriod = 'EXAMPLE: Nov 2026 - Apr 2027 (Sem I)';
   const sampleClass = 'I MCA';
   wsTimetable.addRows([
-    [samplePeriod, sampleClass, 'A', 1, 'ADS', '26MCA101', 'Advanced Data Structures [EXAMPLE]', 'Theory', '', 'RK', 'Dr. R. Karthik [EXAMPLE]', '[EXAMPLE] Theory session in LH-301'],
-    [samplePeriod, sampleClass, 'A', 2, 'DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '', 'SN', 'Prof. S. Nandhini [EXAMPLE]', '[EXAMPLE] Theory session in LH-302'],
-    [samplePeriod, sampleClass, 'A', 4, 'ADS Lab', '26MCA104P', 'Algorithms Practical [EXAMPLE]', 'Practical', 'Batch 1', 'RK', 'Dr. R. Karthik [EXAMPLE]', '[EXAMPLE] Multi-faculty Practical (Batch 1) • Lab-1'],
-    [samplePeriod, sampleClass, 'A', 4, 'ADS Lab', '26MCA104P', 'Algorithms Practical [EXAMPLE]', 'Practical', 'Batch 2', 'AK', 'Prof. A. Kavitha [EXAMPLE]', '[EXAMPLE] Multi-faculty Practical (Batch 2) • Lab-2'],
-    [samplePeriod, sampleClass, 'B', 1, 'DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '', 'SN', 'Prof. S. Nandhini [EXAMPLE]', '[EXAMPLE] Theory session in LH-302'],
-    [samplePeriod, sampleClass, 'B', 2, 'CLOUD', '26MCAE1A', 'Cloud Computing [EXAMPLE]', 'Elective', 'Elective Group A', 'MP', 'Dr. M. Prakash [EXAMPLE]', '[EXAMPLE] Parallel Elective option A • LH-303'],
-    [samplePeriod, sampleClass, 'B', 2, 'ML', '26MCAE1B', 'Machine Learning [EXAMPLE]', 'Elective', 'Elective Group B', 'VR', 'Prof. V. Ramesh [EXAMPLE]', '[EXAMPLE] Parallel Elective option B • LH-304'],
+    [samplePeriod, sampleClass, 'A', 1, getDefaultPeriodTiming(1).label, 'ADS', '26MCA101', 'Advanced Data Structures [EXAMPLE]', 'Theory', '', 'RK', 'Dr. R. Karthik [EXAMPLE]', '[EXAMPLE] Theory session in LH-301'],
+    [samplePeriod, sampleClass, 'A', 2, getDefaultPeriodTiming(2).label, 'DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '', 'SN', 'Prof. S. Nandhini [EXAMPLE]', '[EXAMPLE] Theory session in LH-302'],
+    [samplePeriod, sampleClass, 'A', 3, getDefaultPeriodTiming(3).label, 'ADS', '26MCA101', 'Advanced Data Structures [EXAMPLE]', 'Theory', '', 'RK', 'Dr. R. Karthik [EXAMPLE]', '[EXAMPLE] Theory session in LH-301'],
+    [samplePeriod, sampleClass, 'A', 4, getDefaultPeriodTiming(4).label, 'ADS Lab', '26MCA104P', 'Algorithms Practical [EXAMPLE]', 'Practical', 'Batch 1', 'RK', 'Dr. R. Karthik [EXAMPLE]', '[EXAMPLE] Multi-faculty Practical (Batch 1) • Lab-1'],
+    [samplePeriod, sampleClass, 'A', 4, getDefaultPeriodTiming(4).label, 'ADS Lab', '26MCA104P', 'Algorithms Practical [EXAMPLE]', 'Practical', 'Batch 2', 'AK', 'Prof. A. Kavitha [EXAMPLE]', '[EXAMPLE] Multi-faculty Practical (Batch 2) • Lab-2'],
+    [samplePeriod, sampleClass, 'A', 5, getDefaultPeriodTiming(5).label, 'DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '', 'SN', 'Prof. S. Nandhini [EXAMPLE]', '[EXAMPLE] Period 5 session in LH-302'],
+    [samplePeriod, sampleClass, 'B', 1, getDefaultPeriodTiming(1).label, 'DBMS', '26MCA102', 'Database Management Systems [EXAMPLE]', 'Theory', '', 'SN', 'Prof. S. Nandhini [EXAMPLE]', '[EXAMPLE] Theory session in LH-302'],
+    [samplePeriod, sampleClass, 'B', 2, getDefaultPeriodTiming(2).label, 'CLOUD', '26MCAE1A', 'Cloud Computing [EXAMPLE]', 'Elective', 'Elective Group A', 'MP', 'Dr. M. Prakash [EXAMPLE]', '[EXAMPLE] Parallel Elective option A • LH-303'],
+    [samplePeriod, sampleClass, 'B', 2, getDefaultPeriodTiming(2).label, 'ML', '26MCAE1B', 'Machine Learning [EXAMPLE]', 'Elective', 'Elective Group B', 'VR', 'Prof. V. Ramesh [EXAMPLE]', '[EXAMPLE] Parallel Elective option B • LH-304'],
   ]);
 
   return wb;
@@ -312,6 +330,7 @@ export async function exportSemesterTimetableWorkbook(params: {
   params.slots.forEach((slot) => {
     const doCode = doById.get(slot.dayOrderId) || '';
     if (!doCode) return;
+    const timingLabel = getDefaultPeriodTiming(slot.periodNumber).label;
 
     if (slot.allocations && slot.allocations.length > 0) {
       slot.allocations.forEach((alloc) => {
@@ -326,6 +345,7 @@ export async function exportSemesterTimetableWorkbook(params: {
           alloc.classCode || params.classCode,
           doCode,
           slot.periodNumber,
+          timingLabel,
           alloc.courseAbbreviation || alloc.courseCode,
           alloc.courseCode,
           alloc.courseTitle,
@@ -342,6 +362,7 @@ export async function exportSemesterTimetableWorkbook(params: {
         params.classCode,
         doCode,
         slot.periodNumber,
+        timingLabel,
         slot.subjectCode || '',
         slot.subjectCode || '',
         slot.subjectName || '',

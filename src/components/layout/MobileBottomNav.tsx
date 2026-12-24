@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, MoreHorizontal, Users2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Modal } from '../ui/Modal';
-import { NAV_ITEMS, PRIMARY_MOBILE_PATHS } from './navConfig';
+import { isNavItemActive, NAV_ITEMS, PRIMARY_MOBILE_PATHS } from './navConfig';
 
 export const MobileBottomNav: React.FC = () => {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -15,7 +15,7 @@ export const MobileBottomNav: React.FC = () => {
     NAV_ITEMS.find((item) => item.path === path)
   ).filter((item): item is (typeof NAV_ITEMS)[number] => Boolean(item));
   const secondaryItems = NAV_ITEMS.filter((item) => !PRIMARY_MOBILE_PATHS.includes(item.path));
-  const isMoreActive = secondaryItems.some((item) => location.pathname === item.path);
+  const isMoreActive = secondaryItems.some((item) => isNavItemActive(item, location.pathname));
   const hasCoRep = Boolean(coRep.id && !coRep.id.startsWith('unassigned'));
 
   return (
@@ -114,7 +114,7 @@ export const MobileBottomNav: React.FC = () => {
           <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 dark:divide-slate-800 dark:border-slate-800">
             {secondaryItems.map((item) => {
               const Icon = item.icon;
-              const active = location.pathname === item.path;
+              const active = isNavItemActive(item, location.pathname);
               return (
                 <button
                   key={item.path}

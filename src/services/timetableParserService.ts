@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { PeriodAllocation, Subject } from '../types';
-import { DEFAULT_PERIOD_TIMES } from './timetableService';
+import { getDefaultPeriodTiming, TIMETABLE_PERIOD_COUNT } from './timetableService';
 import {
   COURSE_MASTER_COLUMNS,
   FACULTY_MASTER_COLUMNS,
@@ -381,6 +381,7 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
     const rawClass = String(row['Class'] || '').trim();
     const rawDayOrder = row['Day Order'];
     const rawPeriodNo = row['Period No.'];
+    const rawTiming = String(row['Timing'] || '').trim();
     const rawAbbr = String(row['Course Abbreviation'] || '').trim();
     const rawCode = String(row['Course Code'] || '').trim().toUpperCase();
     const rawTitle = cleanExampleTag(String(row['Course Title'] || '').trim());
@@ -396,6 +397,7 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
       !rawClass &&
       !rawDayOrder &&
       !rawPeriodNo &&
+      !rawTiming &&
       !rawAbbr &&
       !rawCode &&
       !rawTitle &&
@@ -421,8 +423,10 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
       errors.push(`Timetable Row ${rowNum}: Missing or invalid Day Order ("${String(rawDayOrder)}").`);
       return;
     }
-    if (!pNum || pNum < 1 || pNum > 8) {
-      errors.push(`Timetable Row ${rowNum}: Invalid Period No. ("${String(rawPeriodNo)}"). Must be 1–8.`);
+    if (!pNum || pNum < 1 || pNum > TIMETABLE_PERIOD_COUNT) {
+      errors.push(
+        `Timetable Row ${rowNum}: Invalid Period No. ("${String(rawPeriodNo)}"). Must be 1–${TIMETABLE_PERIOD_COUNT}.`
+      );
       return;
     }
     if (!rawCode && !rawTitle) {
@@ -482,7 +486,16 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
     };
 
     allocationCount += 1;
-    const defaultTime = DEFAULT_PERIOD_TIMES[pNum - 1] || DEFAULT_PERIOD_TIMES[0];
+    const defaultTime = getDefaultPeriodTiming(pNum);
+    if (rawTiming) {
+      const normalizedRawTiming = rawTiming.replace(/[-–—]+/g, '-').replace(/\s+/g, ' ').toLowerCase();
+      const normalizedCanonical = defaultTime.label.replace(/[-–—]+/g, '-').replace(/\s+/g, ' ').toLowerCase();
+      if (normalizedRawTiming !== normalizedCanonical) {
+        warnings.push(
+          `Timetable Row ${rowNum}: Timing "${rawTiming}" standardized to "${defaultTime.label}" for Period ${pNum}.`
+        );
+      }
+    }
     const fallbackRoom = effectiveSessionType === 'Practical' ? 'Lab-1' : 'LH-302';
     const room = extractRoomFromNotes(rawNotes, fallbackRoom);
 
@@ -600,8 +613,7 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
   const dayOrderCodes =
     seenDos.length > 0 ? seenDos.sort((a, b) => a.localeCompare(b)) : ['A', 'B', 'C', 'D', 'E', 'F'];
 
-  const maxPeriod = slots.reduce((max, s) => Math.max(max, s.periodNumber), 0);
-  const totalPeriodsPerDay = Math.min(Math.max(maxPeriod || 5, 4), 8);
+  const totalPeriodsPerDay = TIMETABLE_PERIOD_COUNT;
 
   if (slots.length === 0 && errors.length === 0) {
     errors.push('No valid timetable allocations were found in the Timetable sheet.');
