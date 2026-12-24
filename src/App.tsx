@@ -1,9 +1,10 @@
-import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { queryClient } from './lib/queryClient';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { isPersistedSessionExpiredNow } from './utils/sessionWindow';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppShell } from './components/layout/AppShell';
 import { AttendancePage } from './pages/AttendancePage';
@@ -45,7 +46,15 @@ const RouteContentFallback: React.FC = () => (
 );
 
 const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isRepAuthenticated, isAdminAuthenticated, isLoading } = useAuth();
+  const { isRepAuthenticated, isAdminAuthenticated, isLoading, checkSessionExpiry } = useAuth();
+  const location = useLocation();
+  const sessionExpired = isRepAuthenticated && isPersistedSessionExpiredNow();
+
+  useEffect(() => {
+    if (isRepAuthenticated) {
+      checkSessionExpiry();
+    }
+  }, [location.pathname, isRepAuthenticated, checkSessionExpiry]);
 
   if (isLoading) {
     return (
@@ -64,7 +73,7 @@ const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }
     return <Navigate to="/admin" replace />;
   }
 
-  if (!isRepAuthenticated) {
+  if (!isRepAuthenticated || sessionExpired) {
     return <Navigate to="/login" replace />;
   }
 
@@ -72,7 +81,15 @@ const RepProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }
 };
 
 const AdminProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAdminAuthenticated, isRepAuthenticated, isLoading } = useAuth();
+  const { isAdminAuthenticated, isRepAuthenticated, isLoading, checkSessionExpiry } = useAuth();
+  const location = useLocation();
+  const sessionExpired = isAdminAuthenticated && isPersistedSessionExpiredNow();
+
+  useEffect(() => {
+    if (isAdminAuthenticated) {
+      checkSessionExpiry();
+    }
+  }, [location.pathname, isAdminAuthenticated, checkSessionExpiry]);
 
   if (isLoading) {
     return (
@@ -91,7 +108,7 @@ const AdminProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children
     return <Navigate to="/dashboard" replace />;
   }
 
-  if (!isAdminAuthenticated) {
+  if (!isAdminAuthenticated || sessionExpired) {
     return <Navigate to="/login" replace />;
   }
 

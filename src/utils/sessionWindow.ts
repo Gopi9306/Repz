@@ -1,77 +1,73 @@
 import type { Session } from '@supabase/supabase-js';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
-// Fixed Asia/Kolkata (IST = UTC+05:30, no DST)
-const IST_OFFSET_MS = 330 * 60 * 1000;
-
-export const SESSION_START_LABEL = '8:30 AM';
-export const SESSION_END_LABEL = '1:20 PM';
-export const SESSION_TIMEZONE_LABEL = 'IST';
-export const SESSION_WINDOW_LABEL = '8:30 AM – 1:20 PM IST';
+// Asia/Kolkata (IST) is fixed at UTC+05:30 with no Daylight Saving Time
+export const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+export const IST_CUTOFF_HOUR = 13;
+export const IST_CUTOFF_MINUTE = 20;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please log in again.';
-export const OUTSIDE_SESSION_LOGIN_MESSAGE =
-  'Login is currently unavailable. Please try logging in again later.';
 
 export const SESSION_STARTED_AT_KEY = 'repz_session_started_at';
+export const SESSION_EXPIRES_AT_KEY = 'repz_session_expires_at';
 export const SESSION_ID_KEY = 'repz_session_id';
 export const SESSION_EXPIRED_NOTICE_KEY = 'repz_session_expired_notice';
 export const SESSION_EXPIRED_BROADCAST_KEY = 'repz_session_expired_broadcast';
 
-export interface SessionWindowBounds {
-  istDate: string;
-  windowStartUtcMs: number;
-  windowEndUtcMs: number;
-  inWindow: boolean;
-  msUntilExpiry: number;
-  msUntilStart: number;
-}
-
-export interface ServerSessionWindowStatus {
+export interface ServerSessionStatus {
   serverNowUtcMs: number;
   clockOffsetMs: number;
-  inWindow: boolean;
-  windowStartUtcMs: number;
-  windowEndUtcMs: number;
+  sessionCreatedAtUtcMs: number | null;
+  sessionExpiresAtUtcMs: number | null;
   sessionValid: boolean;
   available: boolean;
 }
 
 let cachedServerClockOffsetMs = 0;
+let loginInProgressFlag = false;
+
+export function setLoginInProgress(active: boolean): void {
+  loginInProgressFlag = active;
+}
+
+export function isLoginInProgress(): boolean {
+  return loginInProgressFlag;
+}
+
+export function setServerClockOffsetMs(offsetMs: number): void {
+  if (Number.isFinite(offsetMs)) {
+    cachedServerClockOffsetMs = offsetMs;
+  }
+}
+
+export function getServerClockOffsetMs(): number {
+  return cachedServerClockOffsetMs;
+}
 
 export function getServerAdjustedNowMs(): number {
   return Date.now() + cachedServerClockOffsetMs;
 }
 
-export function getISTSessionWindowBounds(nowUtcMs: number = getServerAdjustedNowMs()): SessionWindowBounds {
-  const istShifted = new Date(nowUtcMs + IST_OFFSET_MS);
-  const year = istShifted.getUTCFullYear();
-  const month = istShifted.getUTCMonth();
-  const day = istShifted.getUTCDate();
+/**
+ * Computes the next 1:20 PM Asia/Kolkata (IST) timestamp (in UTC epoch ms)
+ * strictly after `loginUtcMs`.
+ * - Login before 1:20:00 PM IST -> expires at that same IST day's 1:20:00 PM IST.
+ * - Login at or after 1:20:00 PM IST -> expires at the next IST day's 1:20:00 PM IST.
+ */
+export function getNextDailyCutoffUtcMs(loginUtcMs: number): number {
+  const istWall = new Date(loginUtcMs + IST_OFFSET_MS);
+  const year = istWall.getUTCFullYear();
+  const month = istWall.getUTCMonth();
+  const day = istWall.getUTCDate();
 
-  const istDate = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  const windowStartUtcMs = Date.UTC(year, month, day, 8, 30, 0, 0) - IST_OFFSET_MS;
-  const windowEndUtcMs = Date.UTC(year, month, day, 13, 20, 0, 0) - IST_OFFSET_MS;
+  const sameDayCutoffUtcMs =
+    Date.UTC(year, month, day, IST_CUTOFF_HOUR, IST_CUTOFF_MINUTE, 0, 0) - IST_OFFSET_MS;
 
-  const inWindow = nowUtcMs >= windowStartUtcMs && nowUtcMs < windowEndUtcMs;
-  const msUntilExpiry = Math.max(0, windowEndUtcMs - nowUtcMs);
-
-  let msUntilStart = 0;
-  if (nowUtcMs < windowStartUtcMs) {
-    msUntilStart = windowStartUtcMs - nowUtcMs;
-  } else if (nowUtcMs >= windowEndUtcMs) {
-    const nextStartUtcMs = Date.UTC(year, month, day + 1, 8, 30, 0, 0) - IST_OFFSET_MS;
-    msUntilStart = nextStartUtcMs - nowUtcMs;
+  if (loginUtcMs < sameDayCutoffUtcMs) {
+    return sameDayCutoffUtcMs;
   }
 
-  return {
-    istDate,
-    windowStartUtcMs,
-    windowEndUtcMs,
-    inWindow,
-    msUntilExpiry,
-    msUntilStart,
-  };
+  return sameDayCutoffUtcMs + ONE_DAY_MS;
 }
 
 export function decodeJwtClaims(accessToken?: string): { sessionId?: string; iatMs?: number } {
@@ -91,12 +87,28 @@ export function decodeJwtClaims(accessToken?: string): { sessionId?: string; iat
   }
 }
 
+export function isSupabaseAuthTokenKey(key: string): boolean {
+  return (
+    (key.startsWith('sb-') && (key.includes('-auth-token') || key.includes('-code-verifier'))) ||
+    key === 'supabase.auth.token'
+  );
+}
+
+/**
+ * Records the login timestamp and its next 1:20 PM IST expiry timestamp
+ * ONLY upon fresh successful login.
+ * Never call this on refresh, route navigation, new tabs, or token refresh.
+ */
 export function recordAuthenticatedSessionStart(
   session: Session | null,
-  fallbackNowMs: number = getServerAdjustedNowMs()
+  startedAtMs: number = getServerAdjustedNowMs()
 ): void {
+  if (typeof window === 'undefined') return;
+  const expiresAtMs = getNextDailyCutoffUtcMs(startedAtMs);
   const { sessionId } = decodeJwtClaims(session?.access_token);
-  localStorage.setItem(SESSION_STARTED_AT_KEY, String(fallbackNowMs));
+
+  localStorage.setItem(SESSION_STARTED_AT_KEY, String(startedAtMs));
+  localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(expiresAtMs));
   if (sessionId) {
     localStorage.setItem(SESSION_ID_KEY, sessionId);
   } else {
@@ -105,133 +117,245 @@ export function recordAuthenticatedSessionStart(
   sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
 }
 
+/**
+ * Synchronizes tracked start/expiry timestamps with authoritative server timestamps
+ * for an already-valid active session without extending an expired local session.
+ */
+export function syncSessionTimestampsFromServer(
+  sessionCreatedAtUtcMs: number | null,
+  sessionExpiresAtUtcMs: number | null,
+  nowUtcMs: number = getServerAdjustedNowMs()
+): void {
+  if (typeof window === 'undefined') return;
+  if (
+    sessionCreatedAtUtcMs === null ||
+    sessionExpiresAtUtcMs === null ||
+    !Number.isFinite(sessionCreatedAtUtcMs) ||
+    !Number.isFinite(sessionExpiresAtUtcMs)
+  ) {
+    return;
+  }
+
+  // Only align if the session is currently valid on both client and server
+  if (nowUtcMs >= sessionExpiresAtUtcMs || isPersistedSessionExpiredNow(nowUtcMs)) {
+    return;
+  }
+
+  const expectedExpiry = getNextDailyCutoffUtcMs(sessionCreatedAtUtcMs);
+  if (Math.abs(expectedExpiry - sessionExpiresAtUtcMs) > 1000) {
+    return;
+  }
+
+  localStorage.setItem(SESSION_STARTED_AT_KEY, String(sessionCreatedAtUtcMs));
+  localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(sessionExpiresAtUtcMs));
+}
+
+/**
+ * Updates tracked Supabase session metadata immediately after signInWithPassword completes,
+ * using the minted JWT timestamp if available to avoid 1:20:00.000 boundary drift.
+ */
+export function updateTrackedSessionFromLoginResponse(
+  session: Session | null,
+  fallbackStartMs: number
+): void {
+  if (typeof window === 'undefined') return;
+  const { sessionId, iatMs } = decodeJwtClaims(session?.access_token);
+  const effectiveStartMs =
+    typeof iatMs === 'number' && Number.isFinite(iatMs) && Math.abs(iatMs - fallbackStartMs) < 120_000
+      ? iatMs
+      : fallbackStartMs;
+
+  const expiresAtMs = getNextDailyCutoffUtcMs(effectiveStartMs);
+  localStorage.setItem(SESSION_STARTED_AT_KEY, String(effectiveStartMs));
+  localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(expiresAtMs));
+  if (sessionId) {
+    localStorage.setItem(SESSION_ID_KEY, sessionId);
+  }
+}
+
 export function clearTrackedSessionMetadata(): void {
+  if (typeof window === 'undefined') return;
   localStorage.removeItem(SESSION_STARTED_AT_KEY);
+  localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
   localStorage.removeItem(SESSION_ID_KEY);
 }
 
-export function getTrackedSessionStartMs(session: Session | null): number | null {
-  const storedRaw = localStorage.getItem(SESSION_STARTED_AT_KEY);
-  const storedMs = storedRaw ? Number(storedRaw) : NaN;
-  const { sessionId, iatMs } = decodeJwtClaims(session?.access_token);
-  const storedSessionId = localStorage.getItem(SESSION_ID_KEY);
+/**
+ * Synchronously removes all persisted Supabase access/refresh tokens and Repz
+ * session/domain caches from browser storage (Chrome, Edge, Mobile, PWA).
+ */
+export function clearAllPersistedAuthStorage(): boolean {
+  if (typeof window === 'undefined') return false;
 
-  // If JWT session_id matches what we tracked, trust our original sign-in timestamp
-  if (Number.isFinite(storedMs) && (!sessionId || !storedSessionId || sessionId === storedSessionId)) {
-    return storedMs;
+  let removedAuthArtifact = false;
+
+  const localKeys = Object.keys(localStorage);
+  for (const key of localKeys) {
+    if (
+      isSupabaseAuthTokenKey(key) ||
+      key === 'repz_local_session' ||
+      key === 'repz_auth_role' ||
+      key === SESSION_STARTED_AT_KEY ||
+      key === SESSION_EXPIRES_AT_KEY ||
+      key === SESSION_ID_KEY
+    ) {
+      if (isSupabaseAuthTokenKey(key) || key === 'repz_local_session') {
+        removedAuthArtifact = true;
+      }
+      localStorage.removeItem(key);
+    } else if (
+      key.startsWith('repz_students_cache_') ||
+      key.startsWith('repz_custom_columns_') ||
+      key.startsWith('repz_attendance_sessions_') ||
+      key.startsWith('repz_reminders_') ||
+      key.startsWith('repz_tt_') ||
+      key.startsWith('repz_calendar_')
+    ) {
+      localStorage.removeItem(key);
+    }
   }
 
-  // Fallback for fresh tabs when localStorage only has JWT iat
-  if (Number.isFinite(storedMs)) {
-    return storedMs;
+  const sessionKeys = Object.keys(sessionStorage);
+  for (const key of sessionKeys) {
+    if (isSupabaseAuthTokenKey(key)) {
+      removedAuthArtifact = true;
+      sessionStorage.removeItem(key);
+    }
   }
-  if (typeof iatMs === 'number' && Number.isFinite(iatMs)) {
-    return iatMs;
+
+  return removedAuthArtifact;
+}
+
+function readStoredSupabaseAccessToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith('sb-') || !key.endsWith('-auth-token')) continue;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as {
+        access_token?: string;
+        currentSession?: { access_token?: string };
+      };
+      const token = parsed?.access_token || parsed?.currentSession?.access_token;
+      if (typeof token === 'string' && token.length > 0) {
+        return token;
+      }
+    } catch {
+      // ignore malformed stored payload
+    }
   }
   return null;
 }
 
+function hasPersistedAuthSessionInStorage(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (localStorage.getItem('repz_local_session')) return true;
+  return Object.keys(localStorage).some(
+    (key) => key.startsWith('sb-') && key.endsWith('-auth-token') && Boolean(localStorage.getItem(key))
+  );
+}
+
 /**
- * Validates whether a session is currently within the 8:30 AM – 1:20 PM IST window
- * AND was started during today's permitted window (preventing carry-over of old sessions).
+ * Returns remaining milliseconds until the session's scheduled 1:20 PM IST expiry
+ * (0 if missing, tampered, or already past its scheduled 1:20 PM IST cutoff).
+ */
+export function getRemainingSessionMs(nowUtcMs: number = getServerAdjustedNowMs()): number {
+  if (typeof window === 'undefined') return 0;
+
+  const startedRaw = localStorage.getItem(SESSION_STARTED_AT_KEY);
+  const expiresRaw = localStorage.getItem(SESSION_EXPIRES_AT_KEY);
+  const startedAtMs = startedRaw ? Number(startedRaw) : NaN;
+  const expiresAtMs = expiresRaw ? Number(expiresRaw) : NaN;
+
+  if (!Number.isFinite(startedAtMs) || !Number.isFinite(expiresAtMs)) {
+    return 0;
+  }
+
+  // Reject any tampered or legacy expiry timestamp that does not match the next 1:20 PM IST cutoff
+  if (expiresAtMs !== getNextDailyCutoffUtcMs(startedAtMs)) {
+    return 0;
+  }
+
+  return Math.max(0, expiresAtMs - nowUtcMs);
+}
+
+/**
+ * Checks synchronously whether the persisted session is expired, missing, or tampered.
+ */
+export function isPersistedSessionExpiredNow(
+  nowUtcMs: number = getServerAdjustedNowMs()
+): boolean {
+  return getRemainingSessionMs(nowUtcMs) <= 0;
+}
+
+/**
+ * Runs synchronously at application boot BEFORE Supabase Auth restores or refreshes tokens.
+ * Clears expired access/refresh tokens immediately and fires best-effort server revocation
+ * without ever calling refresh_token.
+ */
+export function purgeExpiredPersistedSessionOnBoot(
+  supabaseUrl?: string,
+  supabaseAnonKey?: string,
+  nowUtcMs: number = getServerAdjustedNowMs()
+): { hadStoredSession: boolean; hadExpiredSession: boolean } {
+  if (typeof window === 'undefined') {
+    return { hadStoredSession: false, hadExpiredSession: false };
+  }
+
+  const hadStoredSession = hasPersistedAuthSessionInStorage();
+  if (!hadStoredSession) {
+    clearTrackedSessionMetadata();
+    return { hadStoredSession: false, hadExpiredSession: false };
+  }
+
+  if (!isPersistedSessionExpiredNow(nowUtcMs)) {
+    return { hadStoredSession: true, hadExpiredSession: false };
+  }
+
+  // Capture existing access token before deleting storage so we can revoke server-side cleanly
+  const accessToken = readStoredSupabaseAccessToken();
+  if (accessToken && supabaseUrl && supabaseAnonKey && typeof fetch === 'function') {
+    try {
+      void fetch(`${supabaseUrl.replace(/\/+$/, '')}/auth/v1/logout?scope=global`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }).catch(() => {
+        // Ignore offline errors; local tokens are removed synchronously below
+      });
+    } catch {
+      // ignore fetch construction errors
+    }
+  }
+
+  clearAllPersistedAuthStorage();
+  sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, '1');
+
+  return { hadStoredSession: true, hadExpiredSession: true };
+}
+
+/**
+ * Validates whether the active client session is still valid (before its scheduled 1:20 PM IST expiry).
  */
 export function isClientSessionValid(
   session: Session | null,
   nowUtcMs: number = getServerAdjustedNowMs()
 ): boolean {
-  const bounds = getISTSessionWindowBounds(nowUtcMs);
-  if (!bounds.inWindow) {
+  if (isPersistedSessionExpiredNow(nowUtcMs)) {
     return false;
   }
 
-  const startedAtMs = getTrackedSessionStartMs(session);
-  if (startedAtMs === null) {
-    return false;
-  }
-
-  return startedAtMs >= bounds.windowStartUtcMs && startedAtMs < bounds.windowEndUtcMs;
-}
-
-/**
- * Queries the Supabase backend for authoritative Asia/Kolkata server time and
- * server-side session validity (`auth.sessions.created_at` & IST clock).
- */
-export async function fetchServerSessionWindowStatus(
-  timeoutMs = 4500
-): Promise<ServerSessionWindowStatus> {
-  const fallbackNow = getServerAdjustedNowMs();
-  const fallbackBounds = getISTSessionWindowBounds(fallbackNow);
-
-  if (!isSupabaseConfigured || !supabase) {
-    return {
-      serverNowUtcMs: fallbackNow,
-      clockOffsetMs: cachedServerClockOffsetMs,
-      inWindow: fallbackBounds.inWindow,
-      windowStartUtcMs: fallbackBounds.windowStartUtcMs,
-      windowEndUtcMs: fallbackBounds.windowEndUtcMs,
-      sessionValid: fallbackBounds.inWindow,
-      available: false,
-    };
-  }
-
-  try {
-    const rpcPromise = supabase.rpc('get_session_window_status');
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Session window check timed out')), timeoutMs)
-    );
-
-    const { data, error } = await Promise.race([rpcPromise, timeoutPromise]);
-
-    if (error || !data) {
-      return {
-        serverNowUtcMs: fallbackNow,
-        clockOffsetMs: cachedServerClockOffsetMs,
-        inWindow: fallbackBounds.inWindow,
-        windowStartUtcMs: fallbackBounds.windowStartUtcMs,
-        windowEndUtcMs: fallbackBounds.windowEndUtcMs,
-        sessionValid: fallbackBounds.inWindow,
-        available: false,
-      };
+  if (typeof window !== 'undefined' && session?.access_token) {
+    const storedSessionId = localStorage.getItem(SESSION_ID_KEY);
+    const { sessionId } = decodeJwtClaims(session.access_token);
+    if (storedSessionId && sessionId && storedSessionId !== sessionId) {
+      return false;
     }
-
-    const payload = data as {
-      serverNowUtc: string;
-      inWindow: boolean;
-      windowStartUtc: string;
-      windowEndUtc: string;
-      sessionValid: boolean;
-    };
-
-    const serverNowUtcMs = Date.parse(payload.serverNowUtc);
-    const windowStartUtcMs = Date.parse(payload.windowStartUtc);
-    const windowEndUtcMs = Date.parse(payload.windowEndUtc);
-
-    if (Number.isFinite(serverNowUtcMs)) {
-      cachedServerClockOffsetMs = serverNowUtcMs - Date.now();
-    }
-
-    return {
-      serverNowUtcMs: Number.isFinite(serverNowUtcMs) ? serverNowUtcMs : fallbackNow,
-      clockOffsetMs: cachedServerClockOffsetMs,
-      inWindow: Boolean(payload.inWindow),
-      windowStartUtcMs: Number.isFinite(windowStartUtcMs)
-        ? windowStartUtcMs
-        : fallbackBounds.windowStartUtcMs,
-      windowEndUtcMs: Number.isFinite(windowEndUtcMs)
-        ? windowEndUtcMs
-        : fallbackBounds.windowEndUtcMs,
-      sessionValid: Boolean(payload.sessionValid),
-      available: true,
-    };
-  } catch {
-    return {
-      serverNowUtcMs: fallbackNow,
-      clockOffsetMs: cachedServerClockOffsetMs,
-      inWindow: fallbackBounds.inWindow,
-      windowStartUtcMs: fallbackBounds.windowStartUtcMs,
-      windowEndUtcMs: fallbackBounds.windowEndUtcMs,
-      sessionValid: fallbackBounds.inWindow,
-      available: false,
-    };
   }
+
+  return true;
 }

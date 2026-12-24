@@ -1,5 +1,12 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { AdminProfile, ClassProfile, Representative, RepSlot } from '../types';
+import {
+  clearAllPersistedAuthStorage,
+  getServerAdjustedNowMs,
+  getServerClockOffsetMs,
+  type ServerSessionStatus,
+  setServerClockOffsetMs,
+} from '../utils/sessionWindow';
 
 export interface AdminAuthResult {
   authorized: boolean;
@@ -235,13 +242,103 @@ export async function changeRepresentativePassword(newPassword: string): Promise
 }
 
 /**
- * Signs out from Supabase Auth session.
+ * Queries Supabase backend for authoritative server time and
+ * server-side daily 1:20 PM IST session validity (`auth.sessions.created_at`).
+ */
+export async function fetchServerSessionWindowStatus(
+  timeoutMs = 4500
+): Promise<ServerSessionStatus> {
+  const fallbackNow = getServerAdjustedNowMs();
+
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      serverNowUtcMs: fallbackNow,
+      clockOffsetMs: getServerClockOffsetMs(),
+      sessionCreatedAtUtcMs: null,
+      sessionExpiresAtUtcMs: null,
+      sessionValid: true,
+      available: false,
+    };
+  }
+
+  try {
+    const rpcPromise = supabase.rpc('get_session_window_status');
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Session check timed out')), timeoutMs)
+    );
+
+    const { data, error } = await Promise.race([rpcPromise, timeoutPromise]);
+
+    if (error || !data) {
+      return {
+        serverNowUtcMs: fallbackNow,
+        clockOffsetMs: getServerClockOffsetMs(),
+        sessionCreatedAtUtcMs: null,
+        sessionExpiresAtUtcMs: null,
+        sessionValid: true,
+        available: false,
+      };
+    }
+
+    const payload = data as {
+      serverNowUtc: string;
+      sessionCreatedAtUtc?: string | null;
+      sessionExpiresAtUtc?: string | null;
+      sessionValid: boolean;
+    };
+
+    const serverNowUtcMs = Date.parse(payload.serverNowUtc);
+    const sessionCreatedAtUtcMs = payload.sessionCreatedAtUtc
+      ? Date.parse(payload.sessionCreatedAtUtc)
+      : null;
+    const sessionExpiresAtUtcMs = payload.sessionExpiresAtUtc
+      ? Date.parse(payload.sessionExpiresAtUtc)
+      : null;
+
+    if (Number.isFinite(serverNowUtcMs)) {
+      setServerClockOffsetMs(serverNowUtcMs - Date.now());
+    }
+
+    return {
+      serverNowUtcMs: Number.isFinite(serverNowUtcMs) ? serverNowUtcMs : fallbackNow,
+      clockOffsetMs: getServerClockOffsetMs(),
+      sessionCreatedAtUtcMs:
+        sessionCreatedAtUtcMs !== null && Number.isFinite(sessionCreatedAtUtcMs)
+          ? sessionCreatedAtUtcMs
+          : null,
+      sessionExpiresAtUtcMs:
+        sessionExpiresAtUtcMs !== null && Number.isFinite(sessionExpiresAtUtcMs)
+          ? sessionExpiresAtUtcMs
+          : null,
+      sessionValid: Boolean(payload.sessionValid),
+      available: true,
+    };
+  } catch {
+    return {
+      serverNowUtcMs: fallbackNow,
+      clockOffsetMs: getServerClockOffsetMs(),
+      sessionCreatedAtUtcMs: null,
+      sessionExpiresAtUtcMs: null,
+      sessionValid: true,
+      available: false,
+    };
+  }
+}
+
+/**
+ * Signs out from Supabase Auth session (revoking server session & refresh tokens)
+ * and clears all persisted auth tokens locally.
  */
 export async function signOutFromSupabase() {
-  if (!isSupabaseConfigured || !supabase) return;
-  const { error } = await supabase.auth.signOut();
-  if (error) {
-    console.error('Error signing out from Supabase:', error);
+  try {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.auth.signOut({ scope: 'global' });
+      if (error) {
+        console.error('Error signing out from Supabase:', error);
+      }
+    }
+  } finally {
+    clearAllPersistedAuthStorage();
   }
 }
 

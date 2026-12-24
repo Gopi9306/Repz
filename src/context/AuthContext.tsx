@@ -6,23 +6,28 @@ import {
   changeRepresentativePassword,
   fetchAdminProfile,
   fetchRepresentativeClassData,
+  fetchServerSessionWindowStatus,
   requestPasswordReset as apiRequestPasswordReset,
   signInAdminWithUsername,
   signInWithUsername,
   signOutFromSupabase,
 } from '../services/authService';
 import {
+  clearAllPersistedAuthStorage,
   clearTrackedSessionMetadata,
-  fetchServerSessionWindowStatus,
-  getISTSessionWindowBounds,
+  getRemainingSessionMs,
   getServerAdjustedNowMs,
   isClientSessionValid,
-  OUTSIDE_SESSION_LOGIN_MESSAGE,
+  isPersistedSessionExpiredNow,
+  purgeExpiredPersistedSessionOnBoot,
   recordAuthenticatedSessionStart,
   SESSION_EXPIRED_BROADCAST_KEY,
   SESSION_EXPIRED_MESSAGE,
   SESSION_EXPIRED_NOTICE_KEY,
   SESSION_STARTED_AT_KEY,
+  setLoginInProgress,
+  syncSessionTimestampsFromServer,
+  updateTrackedSessionFromLoginResponse,
 } from '../utils/sessionWindow';
 import { CLASS_PROFILE } from '../data/mockData';
 import { AdminProfile, ClassProfile, Representative } from '../types';
@@ -46,6 +51,7 @@ interface AuthContextValue {
   loginAdminWithUsername: (username: string, password: string) => Promise<void>;
   requestPasswordReset: (usernameOrEmail: string) => Promise<{ success: boolean; maskedEmail: string }>;
   changeOwnPassword: (newPassword: string) => Promise<void>;
+  checkSessionExpiry: () => boolean;
   signOut: () => Promise<void>;
   clearAuthError: () => void;
   // Fallback demo simulator for development/testing environments
@@ -78,21 +84,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isExpiringRef = useRef<boolean>(false);
 
   const clearCachedClientSession = useCallback(() => {
-    localStorage.removeItem(LOCAL_SESSION_KEY);
-    localStorage.removeItem(AUTH_ROLE_KEY);
-    clearTrackedSessionMetadata();
-    Object.keys(localStorage).forEach((key) => {
-      if (
-        key.startsWith('repz_students_cache_') ||
-        key.startsWith('repz_custom_columns_') ||
-        key.startsWith('repz_attendance_sessions_') ||
-        key.startsWith('repz_reminders_') ||
-        key.startsWith('repz_tt_') ||
-        key.startsWith('repz_calendar_')
-      ) {
-        localStorage.removeItem(key);
-      }
-    });
+    clearAllPersistedAuthStorage();
     verifiedUserIdRef.current = null;
     verifyingPromiseRef.current = null;
     queryClient.clear();
@@ -107,7 +99,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (broadcast) {
           localStorage.setItem(SESSION_EXPIRED_BROADCAST_KEY, String(Date.now()));
         }
-        clearCachedClientSession();
         setSession(null);
         setUser(null);
         setAuthRole(null);
@@ -119,6 +110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (isSupabaseConfigured && supabase) {
           await signOutFromSupabase();
         }
+        clearCachedClientSession();
       } finally {
         isExpiringRef.current = false;
       }
@@ -132,62 +124,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let unsubscribeAuth: (() => void) | null = null;
 
     async function initAuth() {
-      const serverStatus = await fetchServerSessionWindowStatus();
-      const windowOpen = serverStatus.inWindow && getISTSessionWindowBounds(serverStatus.serverNowUtcMs).inWindow;
+      const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+      const supabaseAnonKey = (
+        (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+        (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)
+      )?.trim();
 
-      // If Supabase is configured, use live Supabase Auth
-      if (isSupabaseConfigured && supabase) {
-        try {
-          const {
-            data: { session: initialSession },
-          } = await supabase.auth.getSession();
+      // Step 1: Purge any expired daily 1:20 PM IST persisted session BEFORE restoring tokens
+      const bootCheck = purgeExpiredPersistedSessionOnBoot(supabaseUrl, supabaseAnonKey);
 
-          if (initialSession?.user) {
-            const clientValid = isClientSessionValid(initialSession, serverStatus.serverNowUtcMs);
-            const backendValid = serverStatus.available ? serverStatus.sessionValid : clientValid;
-
-            if (!windowOpen || !backendValid || !clientValid) {
-              if (isMounted) {
-                await expireSession(false);
-              }
-              return;
-            }
-
-            if (!localStorage.getItem(SESSION_STARTED_AT_KEY)) {
-              recordAuthenticatedSessionStart(initialSession, serverStatus.serverNowUtcMs);
-            }
-
-            if (isMounted) {
-              setSession(initialSession);
-              setUser(initialSession.user);
-            }
-            const storedRole = localStorage.getItem(AUTH_ROLE_KEY);
-            if (storedRole === 'admin') {
-              await verifyAdmin(initialSession.user);
-            } else {
-              await verifyRepresentative(initialSession.user);
-            }
-          } else {
-            if (isMounted) {
-              verifiedUserIdRef.current = null;
-              setAuthRole(null);
-              setAdminProfile(null);
-              setIsAuthenticated(false);
-              setIsLoading(false);
-            }
-          }
-        } catch (err: unknown) {
-          console.error('Session retrieval error:', err);
-          if (isMounted) {
-            verifiedUserIdRef.current = null;
-            setAuthRole(null);
-            setAdminProfile(null);
-            setIsAuthenticated(false);
-            setIsLoading(false);
-          }
-        }
-
-        // Listen for live auth state changes (sign-in, token refresh, sign-out)
+      const registerAuthListener = () => {
+        if (!supabase) return;
         const { data: authListener } = supabase.auth.onAuthStateChange(
           async (event, currentSession) => {
             if (!isMounted) return;
@@ -207,15 +154,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               return;
             }
 
-            setSession(currentSession);
-            setUser(currentSession?.user ?? null);
-
             if (currentSession?.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
               if (!isClientSessionValid(currentSession)) {
                 await expireSession(true);
                 return;
               }
             }
+
+            setSession(currentSession);
+            setUser(currentSession?.user ?? null);
 
             if (event === 'SIGNED_IN' && currentSession?.user) {
               // Avoid duplicate checks or full-screen unmounts when already verified/verifying
@@ -241,11 +188,92 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!isMounted) {
           unsubscribeAuth();
         }
+      };
+
+      // If Supabase is configured, use live Supabase Auth
+      if (isSupabaseConfigured && supabase) {
+        if (bootCheck.hadExpiredSession) {
+          // Do NOT call getSession() or restore expired sessions
+          clearCachedClientSession();
+          if (isMounted) {
+            setSession(null);
+            setUser(null);
+            setAuthRole(null);
+            setAdminProfile(null);
+            setIsAuthenticated(false);
+            setAuthError(SESSION_EXPIRED_MESSAGE);
+            setIsLoading(false);
+          }
+          registerAuthListener();
+          return;
+        }
+
+        const serverStatus = await fetchServerSessionWindowStatus();
+
+        try {
+          const {
+            data: { session: initialSession },
+          } = await supabase.auth.getSession();
+
+          if (initialSession?.user) {
+            const clientValid = isClientSessionValid(initialSession, serverStatus.serverNowUtcMs);
+            const backendValid = serverStatus.available ? serverStatus.sessionValid : clientValid;
+
+            if (!backendValid || !clientValid) {
+              if (isMounted) {
+                await expireSession(false);
+              }
+              registerAuthListener();
+              return;
+            }
+
+            if (serverStatus.available) {
+              syncSessionTimestampsFromServer(
+                serverStatus.sessionCreatedAtUtcMs,
+                serverStatus.sessionExpiresAtUtcMs,
+                serverStatus.serverNowUtcMs
+              );
+            }
+
+            if (isMounted) {
+              setSession(initialSession);
+              setUser(initialSession.user);
+            }
+            const storedRole = localStorage.getItem(AUTH_ROLE_KEY);
+            if (storedRole === 'admin') {
+              await verifyAdmin(initialSession.user);
+            } else {
+              await verifyRepresentative(initialSession.user);
+            }
+          } else {
+            if (isMounted) {
+              verifiedUserIdRef.current = null;
+              setAuthRole(null);
+              setAdminProfile(null);
+              setIsAuthenticated(false);
+              if (sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === '1') {
+                setAuthError(SESSION_EXPIRED_MESSAGE);
+              }
+              setIsLoading(false);
+            }
+          }
+        } catch (err: unknown) {
+          console.error('Session retrieval error:', err);
+          if (isMounted) {
+            verifiedUserIdRef.current = null;
+            setAuthRole(null);
+            setAdminProfile(null);
+            setIsAuthenticated(false);
+            setIsLoading(false);
+          }
+        }
+
+        registerAuthListener();
       } else {
         // In preview/local mode when Supabase is not configured yet
         const savedRepIdentifier = localStorage.getItem(LOCAL_SESSION_KEY);
         if (savedRepIdentifier) {
-          if (!isClientSessionValid(null, serverStatus.serverNowUtcMs)) {
+          if (bootCheck.hadExpiredSession || !isClientSessionValid(null)) {
             if (isMounted) {
               await expireSession(false);
             }
@@ -254,6 +282,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } else {
           setIsAuthenticated(false);
+          if (bootCheck.hadExpiredSession || sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === '1') {
+            setAuthError(SESSION_EXPIRED_MESSAGE);
+          }
           setIsLoading(false);
         }
       }
@@ -269,7 +300,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [clearCachedClientSession, expireSession]);
 
-  // Continuous active-session enforcement (1:20 PM IST timer + sleep/wake/visibility/reconnect/multi-tab)
+  // Continuous daily 1:20 PM IST session enforcement (exact timeout + sleep/wake/visibility/reconnect/multi-tab)
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -286,22 +317,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (checkServer && isSupabaseConfigured && supabase) {
         const status = await fetchServerSessionWindowStatus();
         if (cancelled) return;
-        const stillInWindow = status.inWindow && getISTSessionWindowBounds(status.serverNowUtcMs).inWindow;
         const backendValid = status.available ? status.sessionValid : true;
-        if (!stillInWindow || !backendValid || !isClientSessionValid(session, status.serverNowUtcMs)) {
+        if (!backendValid || !isClientSessionValid(session, status.serverNowUtcMs)) {
           await expireSession(true);
+          return;
+        }
+        if (status.available) {
+          syncSessionTimestampsFromServer(
+            status.sessionCreatedAtUtcMs,
+            status.sessionExpiresAtUtcMs,
+            status.serverNowUtcMs
+          );
         }
       }
     };
 
-    const bounds = getISTSessionWindowBounds(getServerAdjustedNowMs());
-    if (!bounds.inWindow || !isClientSessionValid(session)) {
+    const remainingMs = getRemainingSessionMs(getServerAdjustedNowMs());
+    if (remainingMs <= 0 || !isClientSessionValid(session)) {
       void expireSession(true);
       return;
     }
 
-    // Schedule exact automatic sign-out at 1:20 PM IST (clamped to safe 32-bit timer max)
-    const exactDelay = Math.min(Math.max(bounds.msUntilExpiry + 50, 50), 2_147_483_647);
+    // Schedule exact automatic sign-out at the next 1:20 PM IST cutoff
+    const exactDelay = Math.min(Math.max(remainingMs + 50, 50), 2_147_483_647);
     const expiryTimer = window.setTimeout(() => {
       void verifyActiveSession(true);
     }, exactDelay);
@@ -326,11 +364,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const handleStorageChange = (e: StorageEvent) => {
-      if (
-        e.key === SESSION_EXPIRED_BROADCAST_KEY ||
-        (e.key === SESSION_STARTED_AT_KEY && e.newValue === null)
-      ) {
+      if (e.key === SESSION_EXPIRED_BROADCAST_KEY) {
         void expireSession(false);
+        return;
+      }
+
+      if (e.key === SESSION_STARTED_AT_KEY && e.newValue === null) {
+        if (isPersistedSessionExpiredNow()) {
+          void expireSession(false);
+        } else {
+          // Signed out manually in another tab
+          setSession(null);
+          setUser(null);
+          setAuthRole(null);
+          setAdminProfile(null);
+          setIsAuthenticated(false);
+          setIsLoading(false);
+        }
       }
     };
 
@@ -510,17 +560,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (isSupabaseConfigured && supabase) {
+      setLoginInProgress(true);
       try {
         const serverStatus = await fetchServerSessionWindowStatus();
-        const bounds = getISTSessionWindowBounds(serverStatus.serverNowUtcMs);
-        if (!serverStatus.inWindow || !bounds.inWindow) {
-          throw new Error(OUTSIDE_SESSION_LOGIN_MESSAGE);
-        }
-
         localStorage.setItem(AUTH_ROLE_KEY, 'rep');
         recordAuthenticatedSessionStart(null, serverStatus.serverNowUtcMs);
         const authData = await signInWithUsername(username, password);
-        recordAuthenticatedSessionStart(authData.session ?? null, serverStatus.serverNowUtcMs);
+        updateTrackedSessionFromLoginResponse(authData.session ?? null, serverStatus.serverNowUtcMs);
         if (authData.session) {
           setSession(authData.session);
         }
@@ -542,15 +588,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const msg = err instanceof Error ? err.message : 'Invalid representative username or password.';
         setAuthError(msg);
         throw err;
+      } finally {
+        setLoginInProgress(false);
       }
     } else {
-      const bounds = getISTSessionWindowBounds();
-      if (!bounds.inWindow) {
-        setIsLoading(false);
-        setAuthError(OUTSIDE_SESSION_LOGIN_MESSAGE);
-        throw new Error(OUTSIDE_SESSION_LOGIN_MESSAGE);
-      }
-
       // Local preview fallback: validate password and username against mock representatives
       if (password.length < 4) {
         setIsLoading(false);
@@ -578,17 +619,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(msg);
     }
 
+    setLoginInProgress(true);
     try {
       const serverStatus = await fetchServerSessionWindowStatus();
-      const bounds = getISTSessionWindowBounds(serverStatus.serverNowUtcMs);
-      if (!serverStatus.inWindow || !bounds.inWindow) {
-        throw new Error(OUTSIDE_SESSION_LOGIN_MESSAGE);
-      }
-
       localStorage.setItem(AUTH_ROLE_KEY, 'admin');
       recordAuthenticatedSessionStart(null, serverStatus.serverNowUtcMs);
       const authData = await signInAdminWithUsername(username, password);
-      recordAuthenticatedSessionStart(authData.session ?? null, serverStatus.serverNowUtcMs);
+      updateTrackedSessionFromLoginResponse(authData.session ?? null, serverStatus.serverNowUtcMs);
       if (authData.session) {
         setSession(authData.session);
       }
@@ -609,6 +646,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const msg = err instanceof Error ? err.message : 'Invalid admin username or password.';
       setAuthError(msg);
       throw err;
+    } finally {
+      setLoginInProgress(false);
     }
   };
 
@@ -638,11 +677,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const simulateRepLogin = async (usernameOrEmail: string) => {
-    const bounds = getISTSessionWindowBounds();
-    if (!bounds.inWindow) {
-      setAuthError(OUTSIDE_SESSION_LOGIN_MESSAGE);
-      throw new Error(OUTSIDE_SESSION_LOGIN_MESSAGE);
-    }
     setIsLoading(true);
     setAuthError(null);
     sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
@@ -650,6 +684,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     recordAuthenticatedSessionStart(null);
     await verifyLocalRepresentative(usernameOrEmail);
   };
+
+  /**
+   * Synchronous route-level guard: expires immediately once the scheduled 1:20 PM IST cutoff passes.
+   */
+  const checkSessionExpiry = useCallback(() => {
+    if (!isAuthenticated) return false;
+    if (isPersistedSessionExpiredNow() || !isClientSessionValid(session)) {
+      void expireSession(true);
+      return false;
+    }
+    return true;
+  }, [isAuthenticated, session, expireSession]);
 
   const signOut = async () => {
     setIsLoading(true);
@@ -694,6 +740,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginAdminWithUsername,
         requestPasswordReset,
         changeOwnPassword,
+        checkSessionExpiry,
         signOut,
         clearAuthError,
         simulateRepLogin,

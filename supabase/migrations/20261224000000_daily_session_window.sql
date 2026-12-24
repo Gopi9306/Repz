@@ -1,13 +1,31 @@
 -- ==============================================================================
--- Repz — Fixed Daily Session Expiry (8:30 AM – 1:20 PM Asia/Kolkata)
--- Enforces session window and no-carryover rule at the PostgreSQL / RLS layer
--- for all authenticated roles (Representatives and Administrators).
+-- Repz — Daily 1:20 PM IST Session Expiry (24/7 Login, Expires at Next 1:20 PM IST)
+-- 1. Allows users to log in at any time of day (24 hours a day).
+-- 2. Sets every authenticated session's expiry to the NEXT 1:20 PM Asia/Kolkata (IST)
+--    strictly after the session's original login timestamp (auth.sessions.created_at).
+--    - Login before 1:20 PM IST  -> expires at that same IST day's 1:20:00 PM IST.
+--    - Login at/after 1:20 PM IST -> expires at the next IST day's 1:20:00 PM IST.
+-- 3. JWT token refreshes update auth.sessions.updated_at, NOT created_at, so old
+--    sessions remain permanently expired once 1:20 PM IST passes.
 -- ==============================================================================
 
--- 1. CENTRAL SESSION WINDOW VALIDATOR
--- Valid strictly when:
---   a) Current server time in Asia/Kolkata is >= 08:30:00 and < 13:20:00.
---   b) Caller has an authenticated session started inside today's 8:30 AM+ IST window.
+-- 1. COMPUTE NEXT 1:20 PM IST CUTOFF TIMESTAMP FROM A LOGIN TIMESTAMP
+create or replace function public.compute_next_1320_ist_expiry(p_login_utc timestamptz)
+returns timestamptz
+language sql
+immutable
+as $$
+  select case
+    when p_login_utc < ((((p_login_utc at time zone 'Asia/Kolkata')::date)::timestamp + time '13:20:00') at time zone 'Asia/Kolkata')
+      then ((((p_login_utc at time zone 'Asia/Kolkata')::date)::timestamp + time '13:20:00') at time zone 'Asia/Kolkata')
+    else
+      (((((p_login_utc at time zone 'Asia/Kolkata')::date + 1))::timestamp + time '13:20:00') at time zone 'Asia/Kolkata')
+  end;
+$$;
+
+grant execute on function public.compute_next_1320_ist_expiry(timestamptz) to anon, authenticated, service_role;
+
+-- 2. CENTRAL DAILY 1:20 PM IST SESSION VALIDATOR
 create or replace function public.is_session_window_active()
 returns boolean
 language plpgsql
@@ -17,26 +35,18 @@ set search_path = public, auth
 as $$
 declare
   v_now_utc timestamptz := clock_timestamp();
-  v_now_ist timestamp := v_now_utc at time zone 'Asia/Kolkata';
-  v_ist_date date := v_now_ist::date;
-  v_ist_time time := v_now_ist::time;
-  v_window_start_utc timestamptz := ((v_ist_date::timestamp + time '08:30:00') at time zone 'Asia/Kolkata');
   v_uid uuid := auth.uid();
   v_session_id_text text := nullif(auth.jwt() ->> 'session_id', '');
   v_session_id uuid;
   v_session_created_at timestamptz;
   v_last_sign_in_at timestamptz;
 begin
-  -- Enforce daily window: 8:30 AM <= IST time < 1:20 PM
-  if v_ist_time < time '08:30:00' or v_ist_time >= time '13:20:00' then
-    return false;
-  end if;
-
   if v_uid is null then
     return false;
   end if;
 
-  -- Verify session was created during today's permitted window (blocks old carry-over sessions)
+  -- Validate against the next 1:20 PM IST cutoff after original session creation
+  -- (auth.sessions.created_at does NOT reset when JWT access tokens refresh)
   if v_session_id_text is not null then
     begin
       v_session_id := v_session_id_text::uuid;
@@ -46,7 +56,8 @@ begin
         and s.user_id = v_uid
       limit 1;
 
-      if v_session_created_at is null or v_session_created_at < v_window_start_utc then
+      if v_session_created_at is null
+         or v_now_utc >= public.compute_next_1320_ist_expiry(v_session_created_at) then
         return false;
       end if;
 
@@ -56,13 +67,14 @@ begin
     end;
   end if;
 
-  -- Fallback if session_id claim is unavailable
+  -- Fallback if session_id claim is absent
   select u.last_sign_in_at into v_last_sign_in_at
   from auth.users u
   where u.id = v_uid
   limit 1;
 
-  if v_last_sign_in_at is null or v_last_sign_in_at < v_window_start_utc then
+  if v_last_sign_in_at is null
+     or v_now_utc >= public.compute_next_1320_ist_expiry(v_last_sign_in_at) then
     return false;
   end if;
 
@@ -72,7 +84,7 @@ $$;
 
 grant execute on function public.is_session_window_active() to anon, authenticated, service_role;
 
--- 2. SERVER-AUTHORITATIVE SESSION STATUS RPC (USED ON LOGIN, REFRESH, RECONNECT & WAKE)
+-- 3. SERVER-AUTHORITATIVE SESSION STATUS RPC
 create or replace function public.get_session_window_status()
 returns jsonb
 language plpgsql
@@ -82,26 +94,44 @@ set search_path = public, auth
 as $$
 declare
   v_now_utc timestamptz := clock_timestamp();
-  v_now_ist timestamp := v_now_utc at time zone 'Asia/Kolkata';
-  v_ist_date date := v_now_ist::date;
-  v_ist_time time := v_now_ist::time;
-  v_window_start_utc timestamptz := ((v_ist_date::timestamp + time '08:30:00') at time zone 'Asia/Kolkata');
-  v_window_end_utc timestamptz := ((v_ist_date::timestamp + time '13:20:00') at time zone 'Asia/Kolkata');
-  v_in_window boolean := (v_ist_time >= time '08:30:00' and v_ist_time < time '13:20:00');
   v_uid uuid := auth.uid();
+  v_session_id_text text := nullif(auth.jwt() ->> 'session_id', '');
+  v_session_id uuid;
+  v_session_created_at timestamptz;
+  v_session_expires_at timestamptz;
   v_session_valid boolean := false;
 begin
   if v_uid is not null then
-    v_session_valid := public.is_session_window_active();
+    if v_session_id_text is not null then
+      begin
+        v_session_id := v_session_id_text::uuid;
+        select s.created_at into v_session_created_at
+        from auth.sessions s
+        where s.id = v_session_id
+          and s.user_id = v_uid
+        limit 1;
+      exception when others then
+        v_session_created_at := null;
+      end;
+    end if;
+
+    if v_session_created_at is null then
+      select u.last_sign_in_at into v_session_created_at
+      from auth.users u
+      where u.id = v_uid
+      limit 1;
+    end if;
+
+    if v_session_created_at is not null then
+      v_session_expires_at := public.compute_next_1320_ist_expiry(v_session_created_at);
+      v_session_valid := v_now_utc < v_session_expires_at;
+    end if;
   end if;
 
   return jsonb_build_object(
     'serverNowUtc', v_now_utc,
-    'istDate', to_char(v_ist_date, 'YYYY-MM-DD'),
-    'istTime', to_char(v_now_ist, 'HH24:MI:SS'),
-    'inWindow', v_in_window,
-    'windowStartUtc', v_window_start_utc,
-    'windowEndUtc', v_window_end_utc,
+    'sessionCreatedAtUtc', v_session_created_at,
+    'sessionExpiresAtUtc', v_session_expires_at,
     'sessionValid', v_session_valid
   );
 end;
@@ -109,7 +139,7 @@ $$;
 
 grant execute on function public.get_session_window_status() to anon, authenticated, service_role;
 
--- 3. ENFORCE SESSION WINDOW INSIDE ALL SHARED RLS HELPER FUNCTIONS
+-- 4. ENSURE ALL SHARED RLS HELPERS & DIRECT SELF POLICIES ENFORCE DAILY 1:20 PM IST EXPIRY
 create or replace function public.current_representative_id()
 returns uuid
 language sql
@@ -160,7 +190,6 @@ as $$
     );
 $$;
 
--- 4. UPDATE DIRECT SELF-READ/UPDATE RLS POLICIES ON REPRESENTATIVES & ADMINS
 drop policy if exists "Representatives can view reps in their assigned class" on public.representatives;
 create policy "Representatives can view reps in their assigned class"
 on public.representatives
