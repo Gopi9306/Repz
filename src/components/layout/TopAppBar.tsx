@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useRemindersQuery } from '../../hooks/useRepzQueries';
 import { Avatar } from '../ui/Avatar';
+import { LogoutConfirmModal } from '../ui/LogoutConfirmModal';
 import { RepzLogo } from '../ui/RepzLogo';
 
 interface TopAppBarProps {
@@ -28,6 +29,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
   const pendingRemindersCount = reminders.filter((r) => !r.completed).length;
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -48,8 +50,13 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
     };
   }, [menuOpen]);
 
-  const handleSignOut = async () => {
+  const handleRequestSignOut = () => {
     setMenuOpen(false);
+    setLogoutModalOpen(true);
+  };
+
+  const handleConfirmSignOut = async () => {
+    setLogoutModalOpen(false);
     await signOut();
     navigate('/login', { replace: true });
   };
@@ -190,7 +197,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={handleSignOut}
+                    onClick={handleRequestSignOut}
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40 cursor-pointer"
                   >
                     <LogOut className="h-3.5 w-3.5" />
@@ -202,6 +209,12 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title, subtitle }) => {
           </div>
         </div>
       </div>
+
+      <LogoutConfirmModal
+        open={logoutModalOpen}
+        onCancel={() => setLogoutModalOpen(false)}
+        onConfirm={handleConfirmSignOut}
+      />
     </header>
   );
 };

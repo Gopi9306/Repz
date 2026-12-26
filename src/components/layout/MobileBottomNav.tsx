@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, MoreHorizontal, Users2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { Modal } from '../ui/Modal';
 import { isNavItemActive, NAV_ITEMS, PRIMARY_MOBILE_PATHS } from './navConfig';
 
@@ -10,6 +11,7 @@ export const MobileBottomNav: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { activeRep, coRep, classProfile } = useAuth();
+  const { isDark } = useTheme();
 
   const primaryItems = PRIMARY_MOBILE_PATHS.map((path) =>
     NAV_ITEMS.find((item) => item.path === path)
@@ -21,8 +23,15 @@ export const MobileBottomNav: React.FC = () => {
   return (
     <>
       <nav
-        className="fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200/80 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-[#111B27]/95"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        className={`fixed right-0 bottom-0 left-0 z-30 border-t lg:hidden ${
+          isDark
+            ? 'border-slate-800 bg-[#111B27]/95 backdrop-blur-md'
+            : 'border-[#081A3A] bg-[#0B2249]'
+        }`}
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          backgroundColor: isDark ? undefined : '#0B2249',
+        }}
         aria-label="Mobile Navigation"
       >
         <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1">
@@ -39,8 +48,12 @@ export const MobileBottomNav: React.FC = () => {
                     <span
                       className={`flex h-7 w-13 items-center justify-center rounded-full transition-all duration-150 ${
                         isActive
-                          ? 'bg-[#EAF4FC] text-[#005A9E] dark:bg-[#0878D1]/25 dark:text-[#7CC4FA]'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? isDark
+                            ? 'bg-[#0878D1]/25 text-[#7CC4FA]'
+                            : 'bg-white/15 text-white'
+                          : isDark
+                            ? 'text-slate-400'
+                            : 'text-[#CBD5E1]'
                       }`}
                     >
                       <Icon className="h-4.5 w-4.5" strokeWidth={isActive ? 2.3 : 1.9} />
@@ -48,8 +61,12 @@ export const MobileBottomNav: React.FC = () => {
                     <span
                       className={`text-[11px] leading-tight ${
                         isActive
-                          ? 'font-semibold text-[#005A9E] dark:text-[#7CC4FA]'
-                          : 'font-medium text-slate-500 dark:text-slate-400'
+                          ? isDark
+                            ? 'font-semibold text-[#7CC4FA]'
+                            : 'font-semibold text-white'
+                          : isDark
+                            ? 'font-medium text-slate-400'
+                            : 'font-medium text-[#CBD5E1]'
                       }`}
                     >
                       {item.shortLabel}
@@ -68,8 +85,12 @@ export const MobileBottomNav: React.FC = () => {
             <span
               className={`flex h-7 w-13 items-center justify-center rounded-full transition-all duration-150 ${
                 isMoreActive
-                  ? 'bg-[#EAF4FC] text-[#005A9E] dark:bg-[#0878D1]/25 dark:text-[#7CC4FA]'
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? isDark
+                    ? 'bg-[#0878D1]/25 text-[#7CC4FA]'
+                    : 'bg-white/15 text-white'
+                  : isDark
+                    ? 'text-slate-400'
+                    : 'text-[#CBD5E1]'
               }`}
             >
               <MoreHorizontal className="h-4.5 w-4.5" strokeWidth={isMoreActive ? 2.3 : 1.9} />
@@ -77,8 +98,12 @@ export const MobileBottomNav: React.FC = () => {
             <span
               className={`text-[11px] leading-tight ${
                 isMoreActive
-                  ? 'font-semibold text-[#005A9E] dark:text-[#7CC4FA]'
-                  : 'font-medium text-slate-500 dark:text-slate-400'
+                  ? isDark
+                    ? 'font-semibold text-[#7CC4FA]'
+                    : 'font-semibold text-white'
+                  : isDark
+                    ? 'font-medium text-slate-400'
+                    : 'font-medium text-[#CBD5E1]'
               }`}
             >
               More

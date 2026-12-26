@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  ArrowLeft,
   BookOpen,
   Calendar,
   ChevronRight,
   Edit2,
+  Eye,
+  Grid3x3,
   History,
   Info,
+  List,
   MapPin,
   RefreshCw,
   UserCheck,
@@ -56,8 +60,10 @@ export const AttendanceHistoryPage: React.FC = () => {
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
   const [filterScope, setFilterScope] = useState<FilterScope>('7days');
 
-  // Detail Modal
+  // Detail Modal & Student List View State (With Names / Without Names)
   const [selectedSession, setSelectedSession] = useState<AttendanceSessionRecord | null>(null);
+  const [studentViewCategory, setStudentViewCategory] = useState<'present' | 'absent' | null>(null);
+  const [studentDisplayMode, setStudentDisplayMode] = useState<'with-names' | 'without-names'>('with-names');
 
   // Retention Cutoff in Asia/Kolkata
   const todayIST = useMemo(() => getTodayDateIST(), []);
@@ -155,11 +161,54 @@ export const AttendanceHistoryPage: React.FC = () => {
     }));
   }, [filteredSessions]);
 
-  // Resolve absent students for the detail modal
+  // Resolve present & absent students for the selected session (sorted by register number)
   const absentStudentsList = useMemo(() => {
     if (!selectedSession) return [];
-    return students.filter((stu) => selectedSession.absentStudentIds.includes(stu.id));
+    const absentSet = new Set(selectedSession.absentStudentIds || []);
+    return students
+      .filter((stu) => absentSet.has(stu.id))
+      .sort((a, b) =>
+        a.registerNumber.localeCompare(b.registerNumber, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        })
+      );
   }, [selectedSession, students]);
+
+  const presentStudentsList = useMemo(() => {
+    if (!selectedSession) return [];
+    const absentSet = new Set(selectedSession.absentStudentIds || []);
+    const presentSet = new Set(selectedSession.presentStudentIds || []);
+    return students
+      .filter((stu) =>
+        presentSet.size > 0
+          ? presentSet.has(stu.id)
+          : !absentSet.has(stu.id) &&
+            (selectedSession.studentStatuses?.[stu.id]
+              ? selectedSession.studentStatuses[stu.id] === 'present'
+              : true)
+      )
+      .sort((a, b) =>
+        a.registerNumber.localeCompare(b.registerNumber, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        })
+      );
+  }, [selectedSession, students]);
+
+  const activeCategoryStudents =
+    studentViewCategory === 'present' ? presentStudentsList : absentStudentsList;
+
+  const openSessionModal = (session: AttendanceSessionRecord) => {
+    setSelectedSession(session);
+    setStudentViewCategory(null);
+    setStudentDisplayMode('with-names');
+  };
+
+  const closeSessionModal = () => {
+    setSelectedSession(null);
+    setStudentViewCategory(null);
+  };
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -374,7 +423,7 @@ export const AttendanceHistoryPage: React.FC = () => {
                     return (
                       <div
                         key={session.id}
-                        onClick={() => setSelectedSession(session)}
+                        onClick={() => openSessionModal(session)}
                         className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/90 sm:px-5 dark:hover:bg-[#172434]/60 cursor-pointer"
                       >
                         <div className="flex min-w-0 items-center gap-3.5">
@@ -446,14 +495,18 @@ export const AttendanceHistoryPage: React.FC = () => {
 
       {/* ========================================================================= */}
       {/* 5. DETAILED ATTENDANCE SESSION MODAL                                      */}
-      {/* (Shows absent student names, register numbers, subject & edit action)     */}
+      {/* (Shows Present/Absent cards with View options: With Names / Without Names)*/}
       {/* ========================================================================= */}
       <Modal
         open={Boolean(selectedSession)}
-        onClose={() => setSelectedSession(null)}
+        onClose={closeSessionModal}
         title={
           selectedSession
-            ? `${selectedSession.subjectName} (${selectedSession.subjectCode})`
+            ? studentViewCategory === 'present'
+              ? `Present Students (${presentStudentsList.length})`
+              : studentViewCategory === 'absent'
+                ? `Absent Students (${absentStudentsList.length})`
+                : `${selectedSession.subjectName} (${selectedSession.subjectCode})`
             : ''
         }
         subtitle={
@@ -463,25 +516,158 @@ export const AttendanceHistoryPage: React.FC = () => {
         }
         maxWidthClass="max-w-xl"
       >
-        {selectedSession && (
+        {selectedSession && studentViewCategory ? (
           <div className="space-y-4">
-            {/* Session Stats Banner */}
+            {/* Switch between With Names and Without Names */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-[#0E1621]">
+              <button
+                type="button"
+                onClick={() => setStudentDisplayMode('with-names')}
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  studentDisplayMode === 'with-names'
+                    ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>With Names</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentDisplayMode('without-names')}
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  studentDisplayMode === 'without-names'
+                    ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <Grid3x3 className="h-3.5 w-3.5" />
+                <span>Without Names</span>
+              </button>
+            </div>
+
+            {/* Records View */}
+            {activeCategoryStudents.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-6 text-center text-xs font-medium text-slate-600 dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-300">
+                {studentViewCategory === 'absent'
+                  ? 'No absentees! 100% attendance recorded for this session.'
+                  : 'No students marked present for this session.'}
+              </div>
+            ) : studentDisplayMode === 'with-names' ? (
+              <div
+                className={`max-h-72 overflow-y-auto divide-y rounded-2xl border ${
+                  studentViewCategory === 'present'
+                    ? 'divide-[#0878D1]/10 border-[#0878D1]/20 bg-[#EAF4FC]/30 dark:divide-[#0878D1]/20 dark:border-[#0878D1]/30 dark:bg-[#0878D1]/10'
+                    : 'divide-red-100 border-red-200/80 bg-red-50/40 dark:divide-red-900/40 dark:border-red-900/50 dark:bg-red-950/20'
+                }`}
+              >
+                {activeCategoryStudents.map((stu) => (
+                  <div
+                    key={stu.id}
+                    className="flex items-center justify-between gap-2 p-3 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar
+                        name={stu.name}
+                        size="xs"
+                        variant={studentViewCategory === 'present' ? 'primary' : 'absent'}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                          {stu.name}
+                        </p>
+                        <p className="font-mono text-[11px] font-bold text-[#0878D1] dark:text-[#66B8FA]">
+                          {stu.registerNumber}
+                          {stu.rollNumber ? ` (${stu.rollNumber})` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant={studentViewCategory === 'present' ? 'primary' : 'absent'}>
+                      {studentViewCategory === 'present' ? 'PRESENT' : 'ABSENT'}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              /* Option 2 – Without Names: Register numbers only, compact grid, no initials */
+              <div className="max-h-72 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-[#0E1621]">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))]">
+                  {activeCategoryStudents.map((stu) => (
+                    <div
+                      key={stu.id}
+                      className={`flex min-h-[40px] items-center justify-center rounded-xl border px-2 py-2 text-center font-mono text-xs font-bold tracking-tight break-all ${
+                        studentViewCategory === 'present'
+                          ? 'border-[#0878D1]/25 bg-[#EAF4FC] text-[#005A9E] dark:border-[#0878D1]/40 dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]'
+                          : 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300'
+                      }`}
+                    >
+                      {stu.registerNumber}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Back & Close Actions */}
+            <div className="flex justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setStudentViewCategory(null)}
+                leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+              >
+                Back
+              </Button>
+              <Button variant="outline" size="sm" onClick={closeSessionModal}>
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : selectedSession ? (
+          <div className="space-y-4">
+            {/* Session Stats Banner with View Actions on Present & Absent Cards */}
             <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-2xl border border-[#0878D1]/20 bg-[#EAF4FC] p-3 text-center dark:bg-[#0878D1]/20">
-                <p className="text-[11px] font-bold text-[#005A9E] dark:text-[#7CC4FA]">Present</p>
-                <p className="mt-0.5 font-display text-lg font-bold text-[#005A9E] dark:text-white">
-                  {selectedSession.presentCount}
-                </p>
+              <div className="flex flex-col items-center justify-between rounded-2xl border border-[#0878D1]/20 bg-[#EAF4FC] p-3 text-center dark:bg-[#0878D1]/20">
+                <div>
+                  <p className="text-[11px] font-bold text-[#005A9E] dark:text-[#7CC4FA]">Present</p>
+                  <p className="mt-0.5 font-display text-lg font-bold text-[#005A9E] dark:text-white">
+                    {selectedSession.presentCount}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentViewCategory('present');
+                    setStudentDisplayMode('with-names');
+                  }}
+                  className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-[#005A9E] shadow-2xs transition-colors hover:bg-white cursor-pointer dark:bg-[#0E1621]/80 dark:text-[#7CC4FA]"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>View</span>
+                </button>
               </div>
 
-              <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-center dark:border-red-900/60 dark:bg-red-950/60">
-                <p className="text-[11px] font-bold text-red-700 dark:text-red-300">Absent</p>
-                <p className="mt-0.5 font-display text-lg font-bold text-red-700 dark:text-red-200">
-                  {selectedSession.absentCount}
-                </p>
+              <div className="flex flex-col items-center justify-between rounded-2xl border border-red-200 bg-red-50 p-3 text-center dark:border-red-900/60 dark:bg-red-950/60">
+                <div>
+                  <p className="text-[11px] font-bold text-red-700 dark:text-red-300">Absent</p>
+                  <p className="mt-0.5 font-display text-lg font-bold text-red-700 dark:text-red-200">
+                    {selectedSession.absentCount}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentViewCategory('absent');
+                    setStudentDisplayMode('with-names');
+                  }}
+                  className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-red-700 shadow-2xs transition-colors hover:bg-white cursor-pointer dark:bg-[#0E1621]/80 dark:text-red-300"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>View</span>
+                </button>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-slate-100 p-3 text-center dark:border-slate-800 dark:bg-[#0E1621]">
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 p-3 text-center dark:border-slate-800 dark:bg-[#0E1621]">
                 <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Total</p>
                 <p className="mt-0.5 font-display text-lg font-bold text-slate-900 dark:text-white">
                   {selectedSession.totalStudents}
@@ -505,44 +691,6 @@ export const AttendanceHistoryPage: React.FC = () => {
               <Badge variant="success">Shared &amp; Synced</Badge>
             </div>
 
-            {/* Absent Student Names & Register Numbers */}
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h4 className="text-xs font-bold text-red-700 dark:text-red-300">
-                  Absent Students ({absentStudentsList.length})
-                </h4>
-                <span className="text-[11px] text-slate-400">Names &amp; Register Numbers</span>
-              </div>
-
-              {absentStudentsList.length === 0 ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-center text-xs font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200">
-                  No absentees! 100% attendance recorded for this session.
-                </div>
-              ) : (
-                <div className="max-h-52 overflow-y-auto divide-y divide-red-100 rounded-2xl border border-red-200/80 bg-red-50/40 dark:divide-red-900/40 dark:border-red-900/50 dark:bg-red-950/20">
-                  {absentStudentsList.map((stu) => (
-                    <div
-                      key={stu.id}
-                      className="flex items-center justify-between p-3 text-xs"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Avatar name={stu.name} size="xs" variant="absent" />
-                        <div>
-                          <p className="font-semibold text-slate-900 dark:text-slate-100">
-                            {stu.name}
-                          </p>
-                          <p className="font-mono text-[11px] font-bold text-[#0878D1] dark:text-[#66B8FA]">
-                            {stu.registerNumber} {stu.rollNumber ? `(${stu.rollNumber})` : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <Badge variant="absent">ABSENT</Badge>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
             {/* Retention Notice */}
             <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-500 dark:bg-[#0E1621]">
               <Info className="h-3.5 w-3.5 text-[#0878D1]" />
@@ -559,19 +707,19 @@ export const AttendanceHistoryPage: React.FC = () => {
                 size="sm"
                 onClick={() => {
                   const pNum = selectedSession.periodNumber;
-                  setSelectedSession(null);
+                  closeSessionModal();
                   navigate(`/attendance?period=${pNum}`);
                 }}
                 leftIcon={<Edit2 className="h-3.5 w-3.5" />}
               >
                 Edit Attendance
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setSelectedSession(null)}>
+              <Button variant="outline" size="sm" onClick={closeSessionModal}>
                 Close
               </Button>
             </div>
           </div>
-        )}
+        ) : null}
       </Modal>
     </div>
   );

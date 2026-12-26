@@ -21,7 +21,6 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { repzKeys } from '../lib/queryClient';
 import {
-  useDailyDayOrderQuery,
   useDateSessionsQuery,
   useDateStatusQuery,
   useDayOrdersQuery,
@@ -35,9 +34,9 @@ import {
   CalendarOverrideType,
   DayOrder,
 } from '../types';
-import { timetableService } from '../services/timetableService';
 import { attendanceService } from '../services/attendanceService';
 import { calendarService } from '../services/calendarService';
+import { formatDateDisplayIST, getTodayDateIST } from '../utils/retentionUtils';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -57,11 +56,10 @@ const RegisterTile = memo<RegisterTileProps>(({ id, registerNumber, isAbsent, on
     onClick={() => onToggle(id)}
     aria-pressed={isAbsent}
     aria-label={`${registerNumber} ${isAbsent ? 'Absent' : 'Present'}`}
-    className={`flex min-h-[44px] items-center justify-center rounded-xl border px-2 py-2.5 font-mono text-xs font-bold tracking-tight text-center break-all transition-transform active:scale-95 cursor-pointer select-none sm:text-[13px] ${
-      isAbsent
-        ? 'border-red-600 bg-red-600 text-white shadow-xs ring-2 ring-red-500/25 hover:bg-red-700 dark:border-red-500 dark:bg-red-600 dark:text-white'
-        : 'border-[#0878D1] bg-[#0878D1] text-white shadow-2xs hover:bg-[#0669B8] dark:border-[#0878D1] dark:bg-[#0878D1] dark:text-white'
-    }`}
+    className={`flex min-h-[44px] items-center justify-center rounded-xl border px-2 py-2.5 font-mono text-xs font-bold tracking-tight text-center break-all transition-transform active:scale-95 cursor-pointer select-none sm:text-[13px] ${isAbsent
+      ? 'border-red-600 bg-red-600 text-white shadow-xs ring-2 ring-red-500/25 hover:bg-red-700 dark:border-red-500 dark:bg-red-600 dark:text-white'
+      : 'border-[#0878D1] bg-[#0878D1] text-white shadow-2xs hover:bg-[#0669B8] dark:border-[#0878D1] dark:bg-[#0878D1] dark:text-white'
+      }`}
   >
     {registerNumber}
   </button>
@@ -74,15 +72,25 @@ export const AttendancePage: React.FC = () => {
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
 
-  // Workflow Step 1: Date Selection (defaults to URL param or today)
-  const [selectedDate, setSelectedDate] = useState<string>(
-    () => searchParams.get('date') || new Date().toISOString().split('T')[0]
-  );
+  // Always use today's current date in Asia/Kolkata (UTC+05:30)
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateIST());
 
-  // Manual Day Order override / selection state
-  const [manualDayOrderId, setManualDayOrderId] = useState<string | null>(null);
+  // Automatically roll over if the page stays open past midnight IST
+  useEffect(() => {
+    const syncDate = () => {
+      const todayIST = getTodayDateIST();
+      setSelectedDate((prev) => (prev === todayIST ? prev : todayIST));
+    };
 
-  // Workflow Step 4 & 5: Period Selection
+    const interval = window.setInterval(syncDate, 60_000);
+    document.addEventListener('visibilitychange', syncDate);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncDate);
+    };
+  }, []);
+
+  // Period Selection
   const [selectedPeriodNumber, setSelectedPeriodNumber] = useState<number>(() => {
     const p = Number(searchParams.get('period'));
     return p > 0 ? p : 1;
@@ -99,83 +107,60 @@ export const AttendancePage: React.FC = () => {
 
   const { data: dayOrders = [] } = useDayOrdersQuery(activeSemester?.id);
   const { data: periodSlots = [] } = usePeriodSlotsQuery(activeSemester?.id);
-  const { data: savedDailyDayOrder = null } = useDailyDayOrderQuery(classId, selectedDate);
   const { data: resolvedDateStatus = null } = useDateStatusQuery(classId, selectedDate);
   const { data: dateSessions = [], isFetching: isSessionsFetching } = useDateSessionsQuery(
     classId,
     selectedDate
   );
 
-  // Resolve effective Day Order (Priority: Manual tap > Calendar/Override > URL param > Saved daily log > First day order)
+  // Automatically resolve today's Day Order strictly from academic calendar or authorized override.
+  // Never fall back to a default day order or show subjects on holidays / unset days.
   const selectedDayOrder = useMemo<DayOrder | null>(() => {
     if (dayOrders.length === 0) return null;
-    if (manualDayOrderId) {
-      const m = dayOrders.find((d) => d.id === manualDayOrderId);
-      if (m) return m;
+    if (!resolvedDateStatus || resolvedDateStatus.isHoliday || !resolvedDateStatus.canMarkAttendance) {
+      return null;
     }
-    if (resolvedDateStatus?.canMarkAttendance && resolvedDateStatus.dayOrder) {
-      const matched = dayOrders.find(
+    if (!resolvedDateStatus.dayOrder) return null;
+    return (
+      dayOrders.find(
         (d) => d.code.toUpperCase() === resolvedDateStatus.dayOrder.toUpperCase()
-      );
-      if (matched) return matched;
-    }
-    const urlDo = searchParams.get('dayOrder');
-    if (urlDo) {
-      const matchedUrl = dayOrders.find((d) => d.code.toUpperCase() === urlDo.toUpperCase());
-      if (matchedUrl) return matchedUrl;
-    }
-    if (savedDailyDayOrder) {
-      const matchedSaved = dayOrders.find((d) => d.id === savedDailyDayOrder.id);
-      if (matchedSaved) return matchedSaved;
-    }
-    return dayOrders[0] || null;
-  }, [dayOrders, manualDayOrderId, resolvedDateStatus, savedDailyDayOrder, searchParams]);
+      ) || null
+    );
+  }, [dayOrders, resolvedDateStatus]);
 
-  // Reset manual Day Order selection when date changes
-  useEffect(() => {
-    setManualDayOrderId(null);
-  }, [selectedDate]);
-
-  // Filter period slots under the selected Day Order
+  // Filter period slots under the resolved Day Order (empty on holidays or when no valid day order exists)
   const dayOrderPeriods = useMemo(() => {
-    if (!selectedDayOrder) return [];
+    if (resolvedDateStatus?.isHoliday || !selectedDayOrder) return [];
     return periodSlots
       .filter((s) => s.dayOrderId === selectedDayOrder.id)
       .sort((a, b) => a.periodNumber - b.periodNumber);
-  }, [periodSlots, selectedDayOrder]);
+  }, [periodSlots, selectedDayOrder, resolvedDateStatus?.isHoliday]);
 
-  // Retrieve active period & subject details
+  // Retrieve active period & subject details (null when no valid periods exist)
   const activePeriod = useMemo(() => {
+    if (dayOrderPeriods.length === 0) return null;
     return (
       dayOrderPeriods.find((p) => p.periodNumber === selectedPeriodNumber) ||
-      dayOrderPeriods[0] || {
-        id: 'default-p1',
-        periodNumber: 1,
-        startTime: '09:00 AM',
-        endTime: '09:50 AM',
-        subjectCode: 'CS501',
-        subjectName: 'Operating Systems',
-        sessionType: 'Lecture' as const,
-        room: 'LH-302',
-      }
+      dayOrderPeriods[0] ||
+      null
     );
   }, [dayOrderPeriods, selectedPeriodNumber]);
 
   // Synchronous lookup from cached dateSessions (zero network requests when switching periods!)
-  const existingSession = useMemo(
-    () => dateSessions.find((s) => s.periodNumber === activePeriod.periodNumber) || null,
-    [dateSessions, activePeriod.periodNumber]
-  );
+  const existingSession = useMemo(() => {
+    if (!activePeriod) return null;
+    return dateSessions.find((s) => s.periodNumber === activePeriod.periodNumber) || null;
+  }, [dateSessions, activePeriod]);
   const isEditMode = Boolean(existingSession);
   const duplicateWarning = useMemo(() => {
-    if (!existingSession) return null;
+    if (!existingSession || !activePeriod) return null;
     return `Already Marked: Attendance for Period ${activePeriod.periodNumber} on ${selectedDate} was marked by ${existingSession.markedByRepName}. You are in Editing Mode.`;
-  }, [existingSession, activePeriod.periodNumber, selectedDate]);
+  }, [existingSession, activePeriod, selectedDate]);
 
   // Attendance status map (Default PRESENT, tap to toggle ABSENT)
   const [attendanceMap, setAttendanceMap] = useState<Record<string, AttendanceStatus>>({});
   const hasDirtyChangesRef = useRef(false);
-  const activeSessionKey = `${selectedDate}::${activePeriod.periodNumber}`;
+  const activeSessionKey = `${selectedDate}::${activePeriod?.periodNumber ?? 'none'}`;
   const lastLoadedSessionKeyRef = useRef<string>('');
   const lastLoadedUpdatedAtRef = useRef<string | undefined>(undefined);
 
@@ -267,7 +252,6 @@ export const AttendancePage: React.FC = () => {
     try {
       const res = await calendarService.deleteOverride(classId, selectedDate);
       hasDirtyChangesRef.current = false;
-      setManualDayOrderId(null);
 
       await Promise.all([
         qc.invalidateQueries({ queryKey: repzKeys.dateStatus(classId, selectedDate) }),
@@ -292,18 +276,6 @@ export const AttendancePage: React.FC = () => {
       );
     } finally {
       setIsDeletingOverride(false);
-    }
-  };
-
-  // Handle Day Order Selection
-  const handleSelectDayOrder = async (dOrder: DayOrder) => {
-    setManualDayOrderId(dOrder.id);
-    try {
-      await timetableService.setDailyDayOrder(classId, selectedDate, dOrder, activeRep.id);
-      qc.setQueryData(repzKeys.dailyDayOrder(classId, selectedDate), dOrder);
-      setToastMsg(`Set ${dOrder.name} for ${selectedDate}. Timetable updated!`);
-    } catch (err) {
-      console.error('Error setting day order:', err);
     }
   };
 
@@ -373,27 +345,23 @@ export const AttendancePage: React.FC = () => {
 
   const formattedSelectedDate = useMemo(() => {
     if (!selectedDate) return '';
-    const [y, m, d] = selectedDate.split('-').map(Number);
-    if (!y || !m || !d) return selectedDate;
-    return new Date(y, m - 1, d).toLocaleDateString('en-IN', {
-      weekday: 'short',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
+    return formatDateDisplayIST(selectedDate);
   }, [selectedDate]);
 
   // Mutation with duplicate-request protection & immediate cache update
   const saveMutation = useMutation({
-    mutationFn: () =>
-      attendanceService.saveAttendanceSession(
+    mutationFn: () => {
+      if (!selectedDayOrder || !activePeriod) {
+        throw new Error('No valid day order or period is scheduled for today.');
+      }
+      return attendanceService.saveAttendanceSession(
         classId,
         {
           id: existingSession?.id,
           semesterId: activeSemester?.id,
           date: selectedDate,
-          dayOrderId: selectedDayOrder?.id,
-          dayOrderCode: selectedDayOrder?.code || 'A',
+          dayOrderId: selectedDayOrder.id,
+          dayOrderCode: selectedDayOrder.code,
           periodNumber: activePeriod.periodNumber,
           timeRange: `${activePeriod.startTime} – ${activePeriod.endTime}`,
           subjectId: activePeriod.subjectId,
@@ -405,7 +373,8 @@ export const AttendancePage: React.FC = () => {
           markedByRepName: activeRep.fullName,
         },
         isEditMode
-      ),
+      );
+    },
     onSuccess: (saved) => {
       hasDirtyChangesRef.current = false;
       lastLoadedUpdatedAtRef.current = saved.updatedAt;
@@ -426,7 +395,7 @@ export const AttendancePage: React.FC = () => {
       qc.invalidateQueries({ queryKey: repzKeys.students(classId) });
       setConfirmModalOpen(false);
       setToastMsg(
-        `Attendance saved for Period ${activePeriod.periodNumber} (${counts.present} Present, ${counts.absent} Absent). Synced with ${coRep.fullName}.`
+        `Attendance saved for Period ${saved.periodNumber} (${counts.present} Present, ${counts.absent} Absent). Synced with ${coRep.fullName}.`
       );
     },
     onError: (err: unknown) => {
@@ -452,161 +421,112 @@ export const AttendancePage: React.FC = () => {
         className="border-[#0878D1]/20 bg-gradient-to-r from-white via-white to-[#EAF4FC]/60 sm:p-4 dark:border-[#0878D1]/30 dark:from-[#111B27] dark:via-[#111B27] dark:to-[#0878D1]/10"
       >
         <div className="space-y-3">
-          {/* Top Row: Selected Date & Automatically Detected Day Order */}
+          {/* Top Row: Automatic Current Date (IST) & Automatically Detected Day Order */}
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            {/* Selected Date */}
+            {/* Automatic Today's Date */}
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0878D1] text-white shadow-xs">
                 <Calendar className="h-4.5 w-4.5" />
               </div>
               <div className="min-w-0">
-                <span className="block text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                  Selected Date
+                <span className="block text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {formattedSelectedDate}
                 </span>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                  <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={(e) => setSelectedDate(e.target.value)}
-                    aria-label="Attendance Date"
-                    className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 font-sans text-xs font-bold text-slate-900 shadow-2xs focus:border-[#0878D1] focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-100"
-                  />
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                    {formattedSelectedDate}
-                  </span>
-                </div>
+                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Today • Asia/Kolkata (IST)
+                </span>
               </div>
             </div>
 
             {/* Automatically Detected Day Order */}
-            <div className="flex flex-col gap-1.5 sm:items-end">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
-                <Layers className="h-3.5 w-3.5 text-[#0878D1]" />
-                <span>
-                  Day Order {selectedDayOrder?.code || resolvedDateStatus?.dayOrder || '—'}
-                </span>
-                {resolvedDateStatus?.source === 'override' ? (
-                  <Badge variant="primary">Override</Badge>
-                ) : resolvedDateStatus?.dayOrder ? (
-                  <Badge variant="primary">Auto-Detected</Badge>
-                ) : (
-                  <Badge variant="neutral">Select</Badge>
-                )}
-              </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-700 sm:justify-end dark:text-slate-200">
+              <Layers className="h-3.5 w-3.5 text-[#0878D1]" />
+              <span>
+                Day Order {resolvedDateStatus?.isHoliday ? '—' : selectedDayOrder?.code || '—'}
+              </span>
+              {resolvedDateStatus?.isHoliday ? (
+                <Badge variant="absent">Holiday</Badge>
+              ) : resolvedDateStatus?.source === 'override' && selectedDayOrder ? (
+                <Badge variant="primary">Override</Badge>
+              ) : selectedDayOrder ? (
+                <Badge variant="primary">Auto-Detected</Badge>
+              ) : (
+                <Badge variant="neutral">Pending</Badge>
+              )}
+            </div>
+          </div>
 
-              <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
-                {dayOrders.length === 0 ? (
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    No day orders configured
-                  </span>
-                ) : (
-                  dayOrders.map((dOrder) => {
-                    const isSelected = selectedDayOrder?.id === dOrder.id;
+          {/* Period Selector Pills & Selected Subject Details (rendered ONLY for a valid day order on non-holidays) */}
+          {!resolvedDateStatus?.isHoliday && selectedDayOrder && dayOrderPeriods.length > 0 && activePeriod && (
+            <>
+              <div className="border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {dayOrderPeriods.map((period) => {
+                    const isSelected = period.periodNumber === activePeriod.periodNumber;
+                    const isCompleted = dateSessions.some(
+                      (s) => s.periodNumber === period.periodNumber
+                    );
                     return (
                       <button
-                        key={dOrder.id}
+                        key={period.id}
                         type="button"
-                        onClick={() => handleSelectDayOrder(dOrder)}
-                        className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#0878D1] text-white shadow-2xs'
-                            : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300'
-                        }`}
-                      >
-                        <span>{dOrder.code}</span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Period Selector Pills (Compact) */}
-          <div className="border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
-            {dayOrderPeriods.length === 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-[#0E1621]/60">
-                <span className="font-medium text-slate-600 dark:text-slate-300">
-                  No periods configured for Day Order {selectedDayOrder?.code || 'A'}.
-                </span>
-                <Link
-                  to="/timetable"
-                  className="font-semibold text-[#0878D1] hover:underline dark:text-[#66B8FA]"
-                >
-                  Configure Timetable →
-                </Link>
-              </div>
-            ) : (
-              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                {dayOrderPeriods.map((period) => {
-                  const isSelected = period.periodNumber === activePeriod.periodNumber;
-                  const isCompleted = dateSessions.some(
-                    (s) => s.periodNumber === period.periodNumber
-                  );
-                  return (
-                    <button
-                      key={period.id}
-                      type="button"
-                      onClick={() => setSelectedPeriodNumber(period.periodNumber)}
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all cursor-pointer ${
-                        isSelected
+                        onClick={() => setSelectedPeriodNumber(period.periodNumber)}
+                        aria-label={`Period ${period.periodNumber}`}
+                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all cursor-pointer ${isSelected
                           ? 'border-[#0878D1] bg-[#0878D1] text-white shadow-xs'
                           : 'border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300 dark:hover:bg-[#172434]'
-                      }`}
-                    >
-                      <span>P{period.periodNumber}</span>
-                      <span className={`font-semibold ${isSelected ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'}`}>
-                        {period.subjectCode || 'GEN'}
-                      </span>
-                      {isCompleted && (
-                        <Check
-                          className={`h-3 w-3 ${
-                            isSelected ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'
                           }`}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
+                      >
+                        <span>P{period.periodNumber}</span>
+                        {isCompleted && (
+                          <Check
+                            className={`h-3 w-3 ${isSelected ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            )}
-          </div>
 
-          {/* Selected Subject & Period Summary Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white/85 px-3 py-2.5 dark:border-slate-800 dark:bg-[#0E1621]/90">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="font-display text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
-                  {activePeriod.subjectName || 'General Period'}
-                </h2>
-                <Badge variant="primary">{activePeriod.subjectCode || 'CS501'}</Badge>
-                {activePeriod.sessionType && (
-                  <Badge variant={activePeriod.sessionType === 'Lab' ? 'warning' : 'neutral'}>
-                    {activePeriod.sessionType}
-                  </Badge>
-                )}
-                {isEditMode && <Badge variant="warning">Edit Mode</Badge>}
-              </div>
-              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300">
-                  <Clock className="h-3 w-3 text-[#0878D1]" />
-                  Period {activePeriod.periodNumber} ({activePeriod.startTime} – {activePeriod.endTime})
-                </span>
-                <span>•</span>
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3 w-3" /> {activePeriod.room || 'LH-302'}
-                </span>
-                {activePeriod.facultyName && (
-                  <>
-                    <span>•</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      {activePeriod.facultyName}
+              {/* Selected Subject & Period Summary Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white/85 px-3 py-2.5 dark:border-slate-800 dark:bg-[#0E1621]/90">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2 className="font-display text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
+                      {activePeriod.subjectName || 'General Period'}
+                    </h2>
+                    <Badge variant="primary">{activePeriod.subjectCode || 'GEN01'}</Badge>
+                    {activePeriod.sessionType && (
+                      <Badge variant={activePeriod.sessionType === 'Lab' ? 'warning' : 'neutral'}>
+                        {activePeriod.sessionType}
+                      </Badge>
+                    )}
+                    {isEditMode && <Badge variant="warning">Edit Mode</Badge>}
+                  </div>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300">
+                      <Clock className="h-3 w-3 text-[#0878D1]" />
+                      Period {activePeriod.periodNumber} ({activePeriod.startTime} – {activePeriod.endTime})
                     </span>
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
+                    <span>•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3 w-3" /> {activePeriod.room || 'LH-302'}
+                    </span>
+                    {activePeriod.facultyName && (
+                      <>
+                        <span>•</span>
+                        <span className="font-medium text-slate-700 dark:text-slate-300">
+                          {activePeriod.facultyName}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </Card>
 
@@ -864,16 +784,24 @@ export const AttendancePage: React.FC = () => {
               <Check className="h-4.5 w-4.5" />
             )
           }
-          disabled={resolvedDateStatus?.isHoliday || sortedStudents.length === 0 || isSubmitting}
+          disabled={
+            resolvedDateStatus?.isHoliday ||
+            !selectedDayOrder ||
+            !activePeriod ||
+            sortedStudents.length === 0 ||
+            isSubmitting
+          }
           className="w-full"
         >
           {isSubmitting
             ? 'Saving Attendance...'
             : resolvedDateStatus?.isHoliday
-            ? 'Holiday (Attendance Disabled)'
-            : isEditMode
-            ? 'Update Attendance'
-            : 'Save Attendance'}
+              ? 'Holiday (Attendance Disabled)'
+              : !selectedDayOrder || !activePeriod
+                ? 'No Valid Day Order Scheduled'
+                : isEditMode
+                  ? 'Update Attendance'
+                  : 'Save Attendance'}
         </Button>
       </div>
 
@@ -884,7 +812,11 @@ export const AttendancePage: React.FC = () => {
         open={confirmModalOpen}
         onClose={() => setConfirmModalOpen(false)}
         title={isEditMode ? 'Confirm Attendance Update' : 'Confirm Attendance Submission'}
-        subtitle={`Period ${activePeriod.periodNumber} (${activePeriod.subjectName}) on ${selectedDate}`}
+        subtitle={
+          activePeriod
+            ? `Period ${activePeriod.periodNumber} (${activePeriod.subjectName}) on ${selectedDate}`
+            : selectedDate
+        }
       >
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-2 text-center">
@@ -965,8 +897,8 @@ export const AttendancePage: React.FC = () => {
               {isSubmitting
                 ? 'Submitting...'
                 : isEditMode
-                ? 'Confirm & Update'
-                : 'Confirm & Submit'}
+                  ? 'Confirm & Update'
+                  : 'Confirm & Submit'}
             </Button>
           </div>
         </div>
@@ -1014,11 +946,10 @@ export const AttendancePage: React.FC = () => {
                     key={code}
                     type="button"
                     onClick={() => setOverrideDayOrder(code)}
-                    className={`h-10 flex-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      overrideDayOrder === code
-                        ? 'bg-[#0878D1] text-white'
-                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300'
-                    }`}
+                    className={`h-10 flex-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${overrideDayOrder === code
+                      ? 'bg-[#0878D1] text-white'
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300'
+                      }`}
                   >
                     {code}
                   </button>

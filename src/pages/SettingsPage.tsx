@@ -22,6 +22,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { LogoutConfirmModal } from '../components/ui/LogoutConfirmModal';
 import { Toast } from '../components/ui/Toast';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch';
 
@@ -129,7 +130,10 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleSignOut = async () => {
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+
+  const handleConfirmSignOut = async () => {
+    setLogoutModalOpen(false);
     await signOut();
     navigate('/login', { replace: true });
   };
@@ -478,7 +482,7 @@ export const SettingsPage: React.FC = () => {
               <Button
                 variant="danger"
                 size="sm"
-                onClick={handleSignOut}
+                onClick={() => setLogoutModalOpen(true)}
                 leftIcon={<LogOut className="h-4 w-4" />}
                 className="shrink-0 self-start sm:self-center"
               >
@@ -488,6 +492,12 @@ export const SettingsPage: React.FC = () => {
           </Card>
         </div>
       </div>
+
+      <LogoutConfirmModal
+        open={logoutModalOpen}
+        onCancel={() => setLogoutModalOpen(false)}
+        onConfirm={handleConfirmSignOut}
+      />
 
       <Toast message={toastMsg} type="success" onDismiss={() => setToastMsg(null)} />
     </div>

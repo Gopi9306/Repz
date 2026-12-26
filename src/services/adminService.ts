@@ -7,6 +7,9 @@ export interface AdminClassOption {
   department: string;
   semester: string;
   section: string;
+  academicYear: string;
+  totalStudents: number;
+  createdAt: string;
 }
 
 export interface AdminRepUserRecord {
@@ -33,10 +36,28 @@ export interface AdminAbsenteeRecord {
   periodsAbsent: number[];
 }
 
+function isMissingRpcError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === '42883' ||
+    err.code === 'PGRST202' ||
+    /could not find the function/i.test(err.message || '')
+  );
+}
+
 function formatRpcError(err: { code?: string; message?: string } | null, fallback: string): string {
   if (!err) return fallback;
-  if (err.code === '42883' || err.code === 'PGRST202') {
-    return 'Rep management RPCs are not installed in Supabase yet. Run migration 20261220000002_admin_rep_users_crud.sql in Supabase SQL Editor.';
+  if (isMissingRpcError(err)) {
+    return 'Admin management RPCs are not installed in Supabase yet. Run migration 20261226000000_admin_class_management.sql in Supabase SQL Editor.';
+  }
+  if (err.code === '23505') {
+    if (/slot/i.test(err.message || '')) {
+      return 'Multiple reps with the same slot label require running migration 20261226000000_admin_class_management.sql in Supabase SQL Editor.';
+    }
+    return 'A duplicate value already exists. Please use a unique name, username, or email.';
+  }
+  if (/already assigned for this class/i.test(err.message || '') || /already assigned to another representative in this class/i.test(err.message || '')) {
+    return 'To assign multiple representatives to the same class, run migration 20261226000000_admin_class_management.sql in Supabase SQL Editor.';
   }
   return err.message || fallback;
 }
@@ -47,7 +68,7 @@ export const adminService = {
 
     const { data, error } = await supabase
       .from('classes')
-      .select('id, class_code, department, semester, section')
+      .select('id, class_code, department, semester, section, academic_year, total_students, created_at')
       .order('class_code', { ascending: true });
 
     if (error) {
@@ -60,7 +81,268 @@ export const adminService = {
       department: c.department,
       semester: c.semester,
       section: c.section,
+      academicYear: c.academic_year || '2026-2027',
+      totalStudents: c.total_students ?? 0,
+      createdAt: c.created_at || '',
     }));
+  },
+
+  /**
+   * Create a new class with a customizable name and immutable internal Class ID.
+   */
+  async createClass(payload: {
+    className: string;
+    department?: string;
+    semester?: string;
+    section?: string;
+    academicYear?: string;
+  }): Promise<string> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const cleanName = payload.className.trim().replace(/\s+/g, ' ');
+    if (!cleanName) {
+      throw new Error('Class name is required.');
+    }
+
+    const cleanDept = payload.department?.trim().replace(/\s+/g, ' ') || cleanName;
+    const cleanSem = payload.semester?.trim() || 'Semester 1';
+    const cleanSec = payload.section?.trim() || 'Section A';
+    const cleanYear = payload.academicYear?.trim() || '2026-2027';
+
+    // 1. Prefer atomic SECURITY DEFINER RPC
+    const { data: rpcId, error: rpcErr } = await supabase.rpc('admin_create_class', {
+      p_class_name: cleanName,
+      p_department: cleanDept,
+      p_semester: cleanSem,
+      p_section: cleanSec,
+      p_academic_year: cleanYear,
+    });
+
+    if (!rpcErr && rpcId) {
+      return rpcId as string;
+    }
+
+    if (rpcErr && !isMissingRpcError(rpcErr)) {
+      throw new Error(formatRpcError(rpcErr, `Failed to create class "${cleanName}".`));
+    }
+
+    // 2. Fallback direct insert (requires admin policy on public.classes)
+    const { data: dup } = await supabase
+      .from('classes')
+      .select('id')
+      .ilike('class_code', cleanName)
+      .maybeSingle();
+
+    if (dup?.id) {
+      throw new Error(`A class named "${cleanName}" already exists.`);
+    }
+
+    const slug = cleanName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12) || 'CLASS';
+    const joinCode = `REPZ-${slug}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+    const { data: inserted, error: insertError } = await supabase
+      .from('classes')
+      .insert({
+        class_code: cleanName,
+        department: cleanDept,
+        semester: cleanSem,
+        section: cleanSec,
+        academic_year: cleanYear,
+        class_join_code: joinCode,
+        total_students: 0,
+      })
+      .select('id')
+      .single();
+
+    if (insertError || !inserted?.id) {
+      throw new Error(formatRpcError(insertError, `Failed to create class "${cleanName}".`));
+    }
+
+    return inserted.id;
+  },
+
+  /**
+   * Renames or updates class metadata without changing its internal Class ID,
+   * preserving all linked students, timetable, calendar, attendance, reminders,
+   * and representative assignments.
+   */
+  async renameClass(
+    classId: string,
+    payload: {
+      className: string;
+      department?: string;
+      semester?: string;
+      section?: string;
+      academicYear?: string;
+    }
+  ): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const cleanName = payload.className.trim().replace(/\s+/g, ' ');
+    if (!cleanName) {
+      throw new Error('Class name cannot be empty.');
+    }
+
+    const cleanDept = payload.department?.trim().replace(/\s+/g, ' ') || cleanName;
+    const cleanSem = payload.semester?.trim() || null;
+    const cleanSec = payload.section?.trim() || null;
+    const cleanYear = payload.academicYear?.trim() || null;
+
+    const { error: rpcErr } = await supabase.rpc('admin_rename_class', {
+      p_class_id: classId,
+      p_class_name: cleanName,
+      p_department: cleanDept,
+      p_semester: cleanSem,
+      p_section: cleanSec,
+      p_academic_year: cleanYear,
+    });
+
+    if (!rpcErr) return;
+
+    if (!isMissingRpcError(rpcErr)) {
+      throw new Error(formatRpcError(rpcErr, 'Failed to rename class.'));
+    }
+
+    // Fallback direct update
+    const { data: dup } = await supabase
+      .from('classes')
+      .select('id')
+      .ilike('class_code', cleanName)
+      .neq('id', classId)
+      .maybeSingle();
+
+    if (dup?.id) {
+      throw new Error(`Another class named "${cleanName}" already exists.`);
+    }
+
+    const updateFields: Record<string, string> = {
+      class_code: cleanName,
+      department: cleanDept,
+    };
+    if (cleanSem) updateFields.semester = cleanSem;
+    if (cleanSec) updateFields.section = cleanSec;
+    if (cleanYear) updateFields.academic_year = cleanYear;
+
+    const { error: updateErr } = await supabase
+      .from('classes')
+      .update(updateFields)
+      .eq('id', classId);
+
+    if (updateErr) {
+      throw new Error(formatRpcError(updateErr, 'Failed to rename class.'));
+    }
+  },
+
+  /**
+   * Deletes a class by internal Class ID. Linked class records cascade-delete,
+   * while representative accounts remain intact and become unassigned.
+   */
+  async deleteClass(classId: string): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { error: rpcErr } = await supabase.rpc('admin_delete_class', {
+      p_class_id: classId,
+    });
+
+    if (!rpcErr) return;
+
+    if (!isMissingRpcError(rpcErr)) {
+      throw new Error(formatRpcError(rpcErr, 'Failed to delete class.'));
+    }
+
+    const { error: delErr } = await supabase
+      .from('classes')
+      .delete()
+      .eq('id', classId);
+
+    if (delErr) {
+      throw new Error(formatRpcError(delErr, 'Failed to delete class.'));
+    }
+  },
+
+  /**
+   * Assigns an existing representative account to a class (replaces any prior
+   * class assignment so the representative strictly accesses only this class).
+   */
+  async assignRepToClass(
+    classId: string,
+    representativeId: string,
+    slot: RepSlot = 'Co-Rep'
+  ): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { error: rpcErr } = await supabase.rpc('admin_assign_rep_to_class', {
+      p_class_id: classId,
+      p_representative_id: representativeId,
+      p_slot: slot,
+    });
+
+    if (!rpcErr) return;
+
+    if (!isMissingRpcError(rpcErr)) {
+      throw new Error(formatRpcError(rpcErr, 'Failed to assign representative to class.'));
+    }
+
+    // Fallback direct junction update
+    const { error: delErr } = await supabase
+      .from('class_representatives')
+      .delete()
+      .eq('representative_id', representativeId);
+
+    if (delErr) {
+      throw new Error(formatRpcError(delErr, 'Failed to update representative assignment.'));
+    }
+
+    const { error: insErr } = await supabase
+      .from('class_representatives')
+      .insert({
+        class_id: classId,
+        representative_id: representativeId,
+        slot,
+      });
+
+    if (insErr) {
+      throw new Error(formatRpcError(insErr, 'Failed to assign representative to class.'));
+    }
+  },
+
+  /**
+   * Removes a representative from a class without deleting the class, its records,
+   * or the representative account itself.
+   */
+  async removeRepFromClass(classId: string, representativeId: string): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { error: rpcErr } = await supabase.rpc('admin_remove_rep_from_class', {
+      p_class_id: classId,
+      p_representative_id: representativeId,
+    });
+
+    if (!rpcErr) return;
+
+    if (!isMissingRpcError(rpcErr)) {
+      throw new Error(formatRpcError(rpcErr, 'Failed to remove representative from class.'));
+    }
+
+    const { error: delErr } = await supabase
+      .from('class_representatives')
+      .delete()
+      .eq('class_id', classId)
+      .eq('representative_id', representativeId);
+
+    if (delErr) {
+      throw new Error(formatRpcError(delErr, 'Failed to remove representative from class.'));
+    }
   },
 
   /**
@@ -191,7 +473,7 @@ export const adminService = {
    * Create a new Rep user account in Supabase Auth + public.representatives + class_representatives
    */
   async createRepUser(payload: {
-    classId: string;
+    classId: string | null;
     slot: RepSlot;
     username: string;
     email: string;
@@ -205,7 +487,7 @@ export const adminService = {
     }
 
     const { error } = await supabase.rpc('admin_create_rep_user', {
-      p_class_id: payload.classId,
+      p_class_id: payload.classId || null,
       p_slot: payload.slot,
       p_username: payload.username.trim().toLowerCase(),
       p_email: payload.email.trim().toLowerCase(),
@@ -226,7 +508,7 @@ export const adminService = {
   async updateRepUser(
     repId: string,
     payload: {
-      classId: string;
+      classId: string | null;
       slot: RepSlot;
       username: string;
       email: string;
@@ -242,7 +524,7 @@ export const adminService = {
 
     const { error } = await supabase.rpc('admin_update_rep_user', {
       p_rep_id: repId,
-      p_class_id: payload.classId,
+      p_class_id: payload.classId || null,
       p_slot: payload.slot,
       p_username: payload.username.trim().toLowerCase(),
       p_email: payload.email.trim().toLowerCase(),
