@@ -123,9 +123,16 @@ test('Service Worker (public/sw.js): valid syntax & strict security bypass for S
 
 test('Deployment Security & Git Hygiene: vercel.json headers, .gitignore, and zero exposed secrets/filter interpolation', () => {
   const vercelCfg = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8')) as {
+    framework?: string;
+    buildCommand?: string;
+    outputDirectory?: string;
     headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
     rewrites: Array<{ source: string; destination: string }>;
   };
+
+  assert.equal(vercelCfg.framework, 'vite');
+  assert.equal(vercelCfg.buildCommand, 'npm run build');
+  assert.equal(vercelCfg.outputDirectory, 'dist');
 
   const globalHeaders = vercelCfg.headers.find((h) => h.source === '/(.*)')?.headers || [];
   const keys = new Set(globalHeaders.map((h) => h.key));
@@ -134,7 +141,16 @@ test('Deployment Security & Git Hygiene: vercel.json headers, .gitignore, and ze
   assert.ok(keys.has('Strict-Transport-Security'));
   assert.ok(keys.has('Content-Security-Policy'));
   assert.ok(keys.has('Referrer-Policy'));
-  assert.ok(vercelCfg.rewrites.some((r) => r.destination === '/index.html'));
+  const csp = globalHeaders.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+  assert.match(csp, /wasm-unsafe-eval/);
+  assert.match(csp, /cdn\.jsdelivr\.net/);
+  assert.match(csp, /supabase\.co/);
+
+  const spaRewrite = vercelCfg.rewrites.find((r) => r.destination === '/index.html');
+  assert.ok(spaRewrite);
+  assert.match(spaRewrite.source, /assets\//);
+  assert.match(spaRewrite.source, /sw\\\.js/);
+  assert.match(spaRewrite.source, /api\//);
 
   const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
   assert.match(gitignore, /^\.env$/m);
