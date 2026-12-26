@@ -330,6 +330,17 @@ export const AttendancePage: React.FC = () => {
     setToastMsg('All students set to Present.');
   }, [registerList]);
 
+  // Quick mark all students as Absent
+  const handleSetAllAbsent = useCallback(() => {
+    hasDirtyChangesRef.current = true;
+    const updated: Record<string, AttendanceStatus> = {};
+    registerList.forEach((s) => {
+      updated[s.id] = 'absent';
+    });
+    setAttendanceMap(updated);
+    setToastMsg('All students set to Absent.');
+  }, [registerList]);
+
   // Instant counts
   const counts = useMemo(() => {
     let present = 0;
@@ -744,15 +755,26 @@ export const AttendancePage: React.FC = () => {
           </div>
 
           {sortedStudents.length > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSetAllPresent}
-              leftIcon={<RotateCcw className="h-3 w-3" />}
-              className="h-7 px-2.5 text-[11px]"
-            >
-              All Present
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSetAllPresent}
+                leftIcon={<RotateCcw className="h-3 w-3" />}
+                className="h-7 px-2.5 text-[11px]"
+              >
+                All Present
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSetAllAbsent}
+                leftIcon={<UserX className="h-3 w-3" />}
+                className="h-7 border-red-200 px-2.5 text-[11px] text-red-600 hover:border-red-300 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/50"
+              >
+                All Absent
+              </Button>
+            </div>
           )}
         </div>
 
