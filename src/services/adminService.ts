@@ -64,6 +64,83 @@ export const adminService = {
   },
 
   /**
+   * Resolves an existing class by typed class name (case-insensitive) or creates a new one
+   * (e.g. "I MCA") for the administrator.
+   */
+  async resolveOrCreateClass(className: string): Promise<string> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const cleanName = className.trim().replace(/\s+/g, ' ');
+    if (!cleanName) {
+      throw new Error('Please enter an assigned class name (e.g. I MCA).');
+    }
+
+    // 1. Reuse existing class if it matches (case-insensitive)
+    const { data: existing, error: findErr } = await supabase
+      .from('classes')
+      .select('id, class_code')
+      .ilike('class_code', cleanName)
+      .maybeSingle();
+
+    if (!findErr && existing?.id) {
+      return existing.id;
+    }
+
+    // 2. Prefer atomic SECURITY DEFINER RPC when migration 20261224000006 is applied
+    const { data: rpcClassId, error: rpcError } = await supabase.rpc(
+      'admin_get_or_create_class',
+      {
+        p_class_code: cleanName,
+        p_department: cleanName,
+      }
+    );
+
+    if (!rpcError && rpcClassId) {
+      return rpcClassId as string;
+    }
+
+    const rpcMissing =
+      rpcError?.code === 'PGRST202' ||
+      rpcError?.code === '42883' ||
+      /could not find the function/i.test(rpcError?.message || '');
+
+    if (rpcError && !rpcMissing) {
+      throw new Error(rpcError.message || `Failed to create class "${cleanName}".`);
+    }
+
+    // 3. Fallback direct insert (requires admin insert policy on public.classes)
+    const slug = cleanName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12) || 'CLASS';
+    const joinCode = `REPZ-${slug}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+    const { data: inserted, error: insertError } = await supabase
+      .from('classes')
+      .insert({
+        class_code: cleanName,
+        department: cleanName,
+        semester: 'Semester 1',
+        section: 'Section A',
+        academic_year: '2026-2027',
+        class_join_code: joinCode,
+        total_students: 0,
+      })
+      .select('id')
+      .single();
+
+    if (insertError || !inserted?.id) {
+      if (insertError?.code === '42501') {
+        throw new Error(
+          `Cannot create class "${cleanName}" yet. Run migration 20261224000006_admin_custom_assigned_class.sql in Supabase SQL Editor.`
+        );
+      }
+      throw new Error(insertError?.message || `Failed to create class "${cleanName}".`);
+    }
+
+    return inserted.id;
+  },
+
+  /**
    * Read all Rep users with their assigned class & representative slot
    */
   async getRepUsers(): Promise<AdminRepUserRecord[]> {
@@ -261,6 +338,95 @@ export const adminService = {
         sensitivity: 'base',
       })
     );
+  },
+
+  /**
+   * Fetches the latest submitted period's attendance counts and absent student
+   * register numbers (never student names) for the specified date.
+   */
+  async getLatestPeriodAttendance(dateStr: string): Promise<{
+    periodNumber: number | null;
+    presentCount: number;
+    absentCount: number;
+    hasSubmission: boolean;
+    absentRegisterNumbers: string[];
+  }> {
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        periodNumber: null,
+        presentCount: 0,
+        absentCount: 0,
+        hasSubmission: false,
+        absentRegisterNumbers: [],
+      };
+    }
+
+    const { data, error } = await supabase
+      .from('attendance_sessions')
+      .select(`
+        id,
+        period_number,
+        present_count,
+        absent_count,
+        updated_at,
+        entries:attendance_entries (
+          status,
+          student:students (id, register_number)
+        )
+      `)
+      .eq('date', dateStr)
+      .order('period_number', { ascending: false })
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(error.message || 'Failed to load latest period attendance.');
+    }
+
+    if (!data) {
+      return {
+        periodNumber: null,
+        presentCount: 0,
+        absentCount: 0,
+        hasSubmission: false,
+        absentRegisterNumbers: [],
+      };
+    }
+
+    const entries =
+      (data.entries as unknown as Array<{
+        status: string;
+        student: { id: string; register_number: string } | null;
+      }>) || [];
+
+    const presentCount =
+      entries.length > 0
+        ? entries.filter((e) => e.status === 'present').length
+        : data.present_count ?? 0;
+    const absentCount =
+      entries.length > 0
+        ? entries.filter((e) => e.status === 'absent').length
+        : data.absent_count ?? 0;
+
+    const absentRegSet = new Set<string>();
+    entries.forEach((entry) => {
+      if (entry.status === 'absent' && entry.student?.register_number) {
+        absentRegSet.add(entry.student.register_number.trim());
+      }
+    });
+
+    const absentRegisterNumbers = Array.from(absentRegSet).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    );
+
+    return {
+      periodNumber: data.period_number,
+      presentCount,
+      absentCount,
+      hasSubmission: true,
+      absentRegisterNumbers,
+    };
   },
 
   /**

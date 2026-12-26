@@ -20,7 +20,6 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
-  AdminAbsenteeRecord,
   AdminClassOption,
   AdminRepUserRecord,
   adminService,
@@ -34,12 +33,20 @@ import { Modal } from '../components/ui/Modal';
 import { SearchBar } from '../components/ui/SearchBar';
 import { Toast } from '../components/ui/Toast';
 
+const ABSENTEE_CARD_PALETTES = [
+  'border-red-200/90 bg-red-50 text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200',
+  'border-orange-200/90 bg-orange-50 text-orange-900 dark:border-orange-900/60 dark:bg-orange-950/50 dark:text-orange-200',
+  'border-blue-200/90 bg-blue-50 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200',
+  'border-emerald-200/90 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200',
+  'border-purple-200/90 bg-purple-50 text-purple-900 dark:border-purple-900/60 dark:bg-purple-950/50 dark:text-purple-200',
+] as const;
+
 export const AdminDashboardPage: React.FC = () => {
   const { adminProfile, signOut } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
-  const todayDate = useMemo(() => getTodayDateIST(), []);
+  const [todayDate, setTodayDate] = useState(() => getTodayDateIST());
 
   // 1. Rep Users & Classes State
   const [classes, setClasses] = useState<AdminClassOption[]>([]);
@@ -47,8 +54,20 @@ export const AdminDashboardPage: React.FC = () => {
   const [isLoadingReps, setIsLoadingReps] = useState(true);
   const [repSearchQuery, setRepSearchQuery] = useState('');
 
-  // 2. Today's Absentees State
-  const [absentees, setAbsentees] = useState<AdminAbsenteeRecord[]>([]);
+  // 2. Today's Absentees Card State (latest submitted period absentees only)
+  const [latestAttendance, setLatestAttendance] = useState<{
+    periodNumber: number | null;
+    presentCount: number;
+    absentCount: number;
+    hasSubmission: boolean;
+    absentRegisterNumbers: string[];
+  }>({
+    periodNumber: null,
+    presentCount: 0,
+    absentCount: 0,
+    hasSubmission: false,
+    absentRegisterNumbers: [],
+  });
   const [isLoadingAbsentees, setIsLoadingAbsentees] = useState(true);
 
   // 3. Admin Change Password State (New Password and Confirm New Password only)
@@ -72,7 +91,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [showRepPassword, setShowRepPassword] = useState(false);
 
   const [repForm, setRepForm] = useState({
-    classId: '',
+    className: '',
     slot: 'Primary Rep' as RepSlot,
     username: '',
     fullName: '',
@@ -100,14 +119,29 @@ export const AdminDashboardPage: React.FC = () => {
 
   const fetchAbsentees = useCallback(async () => {
     try {
-      const list = await adminService.getTodaysAbsentees(todayDate);
-      setAbsentees(list);
+      const latest = await adminService.getLatestPeriodAttendance(todayDate);
+      setLatestAttendance(latest);
     } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to load today’s absentees.');
+      setLoadError(err instanceof Error ? err.message : 'Failed to load latest period attendance.');
     } finally {
       setIsLoadingAbsentees(false);
     }
   }, [todayDate]);
+
+  // Automatically reset date & absentee count when a new day starts in IST
+  useEffect(() => {
+    const syncDate = () => {
+      const currentIstDate = getTodayDateIST();
+      setTodayDate((prev) => (prev === currentIstDate ? prev : currentIstDate));
+    };
+
+    const interval = window.setInterval(syncDate, 60_000);
+    document.addEventListener('visibilitychange', syncDate);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncDate);
+    };
+  }, []);
 
   useEffect(() => {
     fetchRepUsersAndClasses();
@@ -162,7 +196,7 @@ export const AdminDashboardPage: React.FC = () => {
     setRepFormError(null);
     setShowRepPassword(false);
     setRepForm({
-      classId: classes[0]?.id || '',
+      className: classes[0]?.classCode || '',
       slot: repUsers.some((r) => r.classId === classes[0]?.id && r.slot === 'Primary Rep')
         ? 'Co-Rep'
         : 'Primary Rep',
@@ -181,7 +215,7 @@ export const AdminDashboardPage: React.FC = () => {
     setShowRepPassword(false);
     setEditRep(rep);
     setRepForm({
-      classId: rep.classId || classes[0]?.id || '',
+      className: rep.classCode || classes[0]?.classCode || '',
       slot: rep.slot,
       username: rep.username,
       fullName: rep.fullName,
@@ -196,8 +230,8 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     setRepFormError(null);
 
-    if (!repForm.classId) {
-      setRepFormError('Please select a class.');
+    if (!repForm.className.trim()) {
+      setRepFormError('Please enter an assigned class (e.g. I MCA).');
       return;
     }
     if (
@@ -216,8 +250,9 @@ export const AdminDashboardPage: React.FC = () => {
 
     setIsSavingRep(true);
     try {
+      const resolvedClassId = await adminService.resolveOrCreateClass(repForm.className);
       await adminService.createRepUser({
-        classId: repForm.classId,
+        classId: resolvedClassId,
         slot: repForm.slot,
         username: repForm.username,
         email: repForm.email,
@@ -241,8 +276,8 @@ export const AdminDashboardPage: React.FC = () => {
     if (!editRep) return;
     setRepFormError(null);
 
-    if (!repForm.classId) {
-      setRepFormError('Please select a class.');
+    if (!repForm.className.trim()) {
+      setRepFormError('Please enter an assigned class (e.g. I MCA).');
       return;
     }
     if (
@@ -261,8 +296,9 @@ export const AdminDashboardPage: React.FC = () => {
 
     setIsSavingRep(true);
     try {
+      const resolvedClassId = await adminService.resolveOrCreateClass(repForm.className);
       await adminService.updateRepUser(editRep.id, {
-        classId: repForm.classId,
+        classId: resolvedClassId,
         slot: repForm.slot,
         username: repForm.username,
         email: repForm.email,
@@ -435,8 +471,8 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-400">
+              <table className="repz-table">
+                <thead className="repz-table-head uppercase dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3 sm:px-5">Representative</th>
                     <th className="px-4 py-3">Username</th>
@@ -508,86 +544,75 @@ export const AdminDashboardPage: React.FC = () => {
         </Card>
 
         {/* ===================================================================== */}
-        {/* 2. TODAY'S ABSENTEES                                                  */}
+        {/* 2. TODAY'S ABSENTEES (COLORFUL REGISTER NUMBER CARDS - LATEST PERIOD) */}
         {/* ===================================================================== */}
         <Card padding="none" className="overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-4 sm:px-5 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
               <UserX className="h-4.5 w-4.5 shrink-0 text-red-600 dark:text-red-400" />
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
                     Today&apos;s Absentees
                   </h2>
-                  <Badge variant={absentees.length > 0 ? 'absent' : 'success'}>
-                    {absentees.length}
+                  <Badge variant={latestAttendance.absentCount > 0 ? 'absent' : 'success'}>
+                    {latestAttendance.absentCount} Absent
                   </Badge>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Students marked absent on {formatDateDisplayIST(todayDate)}
+                  {latestAttendance.hasSubmission && latestAttendance.periodNumber !== null
+                    ? `Latest submitted period: Period ${latestAttendance.periodNumber} (${formatDateDisplayIST(todayDate)})`
+                    : `Latest submitted period absentees on ${formatDateDisplayIST(todayDate)}`}
                 </p>
               </div>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
-              <Calendar className="h-3.5 w-3.5 text-[#0878D1]" />
-              {todayDate}
-            </span>
+            <div className="flex items-center gap-2">
+              {latestAttendance.hasSubmission && latestAttendance.periodNumber !== null && (
+                <Badge variant="primary">Period {latestAttendance.periodNumber}</Badge>
+              )}
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
+                <Calendar className="h-3.5 w-3.5 text-[#0878D1]" />
+                {todayDate}
+              </span>
+            </div>
           </div>
 
-          {isLoadingAbsentees ? (
-            <div className="space-y-2.5 p-4 sm:p-5">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-12 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
-                />
-              ))}
-            </div>
-          ) : absentees.length === 0 ? (
-            <div className="px-5 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-              No students marked absent today ({formatDateDisplayIST(todayDate)}).
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-400">
-                  <tr>
-                    <th className="px-4 py-3 sm:px-5">Student Name</th>
-                    <th className="px-4 py-3">Register No.</th>
-                    <th className="px-4 py-3">Department / Class</th>
-                    <th className="px-4 py-3 sm:px-5">Attendance Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {absentees.map((abs) => (
-                    <tr
-                      key={abs.studentId}
-                      className="transition-colors hover:bg-red-50/40 dark:hover:bg-red-950/20"
-                    >
-                      <td className="px-4 py-3 font-semibold text-slate-900 sm:px-5 dark:text-slate-100">
-                        {abs.studentName}
-                        {abs.periodsAbsent.length > 0 && (
-                          <span className="ml-2 text-[10px] font-medium text-red-600 dark:text-red-400">
-                            (P{abs.periodsAbsent.join(', P')})
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-bold text-[#0878D1] dark:text-[#66B8FA]">
-                        {abs.registerNumber}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                        {abs.departmentClass || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 sm:px-5 dark:text-slate-300">
-                        {formatDateDisplayIST(abs.attendanceDate)} ({abs.attendanceDate})
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <div className="p-4 sm:p-5">
+            {isLoadingAbsentees ? (
+              <div className="grid grid-cols-2 gap-2.5 min-[480px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-11 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
+                  />
+                ))}
+              </div>
+            ) : !latestAttendance.hasSubmission ? (
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                No attendance has been submitted today yet.
+              </p>
+            ) : latestAttendance.absentRegisterNumbers.length === 0 ? (
+              <p className="py-6 text-center text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                No absentees in Period {latestAttendance.periodNumber} (0 Absent).
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 min-[480px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+                {latestAttendance.absentRegisterNumbers.map((regNo, idx) => (
+                  <div
+                    key={regNo}
+                    className={`flex items-center justify-center rounded-xl border px-3 py-2.5 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-transform hover:-translate-y-0.5 ${
+                      ABSENTEE_CARD_PALETTES[idx % ABSENTEE_CARD_PALETTES.length]
+                    }`}
+                  >
+                    <span className="truncate font-mono text-xs font-bold tracking-tight sm:text-sm">
+                      {regNo}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </Card>
 
         {/* ===================================================================== */}
@@ -704,18 +729,24 @@ export const AdminDashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="repz-label">Assigned Class</label>
-              <select
-                value={repForm.classId}
-                onChange={(e) => setRepForm({ ...repForm, classId: e.target.value })}
+              <label htmlFor="rep-assigned-class" className="repz-label">
+                Assigned Class
+              </label>
+              <input
+                id="rep-assigned-class"
+                type="text"
+                required
+                list="repz-class-options"
+                placeholder="e.g. I MCA"
+                value={repForm.className}
+                onChange={(e) => setRepForm({ ...repForm, className: e.target.value })}
                 className="repz-input"
-              >
+              />
+              <datalist id="repz-class-options">
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.classCode} — {c.department}
-                  </option>
+                  <option key={c.id} value={c.classCode} />
                 ))}
-              </select>
+              </datalist>
             </div>
 
             <div>

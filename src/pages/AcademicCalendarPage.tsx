@@ -103,7 +103,15 @@ export const AcademicCalendarPage: React.FC = () => {
   const [overrideDayOrder, setOverrideDayOrder] = useState('A');
   const [overrideIsHoliday, setOverrideIsHoliday] = useState(true);
   const [overrideReason, setOverrideReason] = useState('');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [overrideToDelete, setOverrideToDelete] = useState<CalendarOverride | null>(null);
+  const [isDeletingOverride, setIsDeletingOverride] = useState(false);
+  const [toastState, setToastState] = useState<{
+    message: string;
+    type: 'success' | 'info' | 'error';
+  } | null>(null);
+  const setToastMessage = (msg: string | null, type: 'success' | 'info' | 'error' = 'success') => {
+    setToastState(msg ? { message: msg, type } : null);
+  };
 
   // Load Data
   const loadCalendarData = async () => {
@@ -419,14 +427,36 @@ export const AcademicCalendarPage: React.FC = () => {
     }
   };
 
-  // Delete Date Override
-  const handleDeleteOverride = async (dateStr: string) => {
+  // Confirm Delete Date Override (also deletes attendance records on that overridden date)
+  const handleConfirmDeleteOverride = async () => {
+    if (!overrideToDelete) return;
+    setIsDeletingOverride(true);
     try {
-      await calendarService.deleteOverride(classId, dateStr);
-      setOverrides((prev) => prev.filter((o) => o.date !== dateStr));
-      setToastMessage(`Override for ${dateStr} removed.`);
-    } catch (err) {
+      const res = await calendarService.deleteOverride(classId, overrideToDelete.date);
+      setOverrides((prev) => prev.filter((o) => o.date !== overrideToDelete.date));
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: repzKeys.dateStatus(classId, overrideToDelete.date) }),
+        qc.invalidateQueries({ queryKey: repzKeys.dailyDayOrder(classId, overrideToDelete.date) }),
+        qc.invalidateQueries({ queryKey: repzKeys.dateSessions(classId, overrideToDelete.date) }),
+        qc.invalidateQueries({ queryKey: repzKeys.allSessions(classId) }),
+        qc.invalidateQueries({ queryKey: repzKeys.students(classId) }),
+        qc.invalidateQueries({ queryKey: repzKeys.calendars(classId) }),
+      ]);
+      const deletedDate = overrideToDelete.date;
+      setOverrideToDelete(null);
+      setToastMessage(
+        res.deletedSessionsCount > 0
+          ? `Override for ${deletedDate} deleted along with ${res.deletedSessionsCount} associated attendance session(s). Original calendar day order restored.`
+          : `Override for ${deletedDate} deleted. Original calendar day order restored.`
+      );
+    } catch (err: unknown) {
       console.error('Failed to delete override:', err);
+      setToastMessage(
+        err instanceof Error ? err.message : 'Failed to delete date override.',
+        'error'
+      );
+    } finally {
+      setIsDeletingOverride(false);
     }
   };
 
@@ -775,8 +805,8 @@ export const AcademicCalendarPage: React.FC = () => {
           {/* Table Container */}
           <Card padding="none" className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-[#172434]/80 dark:text-slate-400">
+              <table className="repz-table">
+                <thead className="repz-table-head dark:border-slate-800 dark:bg-[#172434]/80 dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Date</th>
                     <th className="px-4 py-3 font-semibold">Weekday</th>
@@ -786,7 +816,7 @@ export const AcademicCalendarPage: React.FC = () => {
                     <th className="px-4 py-3 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
                   {!selectedCalendar || calendarEntries.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-12 text-center">
@@ -1020,14 +1050,14 @@ export const AcademicCalendarPage: React.FC = () => {
               </div>
 
               {/* Drag and Drop Upload Area */}
-              <div className="relative flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#0878D1]/30 bg-[#EAF4FC]/30 p-8 text-center transition-all hover:border-[#0878D1] hover:bg-[#EAF4FC]/60 dark:border-slate-700 dark:bg-[#111B27]/40">
+              <div className="relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200/90 bg-[#F8FAFC] p-8 text-center transition-all hover:border-[#0878D1]/45 hover:bg-[#F3F7FC] dark:border-slate-700 dark:bg-[#111B27]/40">
                 <input
                   type="file"
                   accept=".pdf, .xlsx, .xls, .csv, .jpg, .jpeg, .png, .webp"
                   onChange={handleFileChange}
                   className="absolute inset-0 opacity-0 cursor-pointer"
                 />
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0878D1] text-white shadow-md shadow-[#0878D1]/25">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF4FC] text-[#0878D1] ring-1 ring-[#0878D1]/15 dark:bg-[#0878D1] dark:text-white dark:ring-0 dark:shadow-md dark:shadow-[#0878D1]/25">
                   <Upload className="h-7 w-7" />
                 </div>
                 <p className="mt-3 text-sm font-bold text-slate-900 dark:text-white">
@@ -1136,17 +1166,17 @@ export const AcademicCalendarPage: React.FC = () => {
                 </div>
 
                 {/* Preview Table (first 25 entries) */}
-                <div className="max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]">
-                  <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-500 dark:bg-slate-800">
+                <div className="max-h-56 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-[#111B27] dark:shadow-none">
+                  <table className="repz-table">
+                    <thead className="repz-table-head sticky top-0 text-[10px] uppercase dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                       <tr>
-                        <th className="px-3 py-2">Date</th>
-                        <th className="px-3 py-2">Weekday</th>
-                        <th className="px-3 py-2">Day Order</th>
-                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2.5">Date</th>
+                        <th className="px-3 py-2.5">Weekday</th>
+                        <th className="px-3 py-2.5">Day Order</th>
+                        <th className="px-3 py-2.5">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
                       {extractedDraftEntries.slice(0, 25).map((entry) => (
                         <tr key={entry.id}>
                           <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100">
@@ -1207,8 +1237,8 @@ export const AcademicCalendarPage: React.FC = () => {
 
           <Card padding="none" className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-[#172434]/80 dark:text-slate-400">
+              <table className="repz-table">
+                <thead className="repz-table-head dark:border-slate-800 dark:bg-[#172434]/80 dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Date</th>
                     <th className="px-4 py-3 font-semibold">Override Type</th>
@@ -1218,7 +1248,7 @@ export const AcademicCalendarPage: React.FC = () => {
                     <th className="px-4 py-3 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
                   {overrides.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-slate-500">
@@ -1262,11 +1292,13 @@ export const AcademicCalendarPage: React.FC = () => {
                         <td className="px-4 py-3 text-right">
                           <button
                             type="button"
-                            onClick={() => handleDeleteOverride(ovr.date)}
-                            className="rounded-lg p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            onClick={() => setOverrideToDelete(ovr)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 cursor-pointer dark:text-red-400 dark:hover:bg-red-950/50"
                             title="Delete override"
+                            aria-label={`Delete override for ${ovr.date}`}
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Delete</span>
                           </button>
                         </td>
                       </tr>
@@ -1566,12 +1598,55 @@ export const AcademicCalendarPage: React.FC = () => {
         )}
       </Modal>
 
+      {/* Delete Date Override Confirmation Modal */}
+      <Modal
+        open={Boolean(overrideToDelete)}
+        onClose={() => {
+          if (!isDeletingOverride) setOverrideToDelete(null);
+        }}
+        title="Delete Date Override"
+        subtitle={
+          overrideToDelete
+            ? `Overridden Date: ${formatDateDisplayIST(overrideToDelete.date)} (${overrideToDelete.date})`
+            : ''
+        }
+        maxWidthClass="max-w-md"
+      >
+        {overrideToDelete && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              Are you sure you want to delete this date override? All attendance records associated with this override will also be permanently deleted.
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOverrideToDelete(null)}
+                disabled={isDeletingOverride}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={handleConfirmDeleteOverride}
+                disabled={isDeletingOverride}
+                leftIcon={<Trash2 className="h-4 w-4" />}
+              >
+                {isDeletingOverride ? 'Deleting...' : 'Delete Override'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* Toast Notification */}
-      {toastMessage && (
+      {toastState && (
         <Toast
-          message={toastMessage}
-          type="success"
-          onDismiss={() => setToastMessage(null)}
+          message={toastState.message}
+          type={toastState.type}
+          onDismiss={() => setToastState(null)}
         />
       )}
     </div>

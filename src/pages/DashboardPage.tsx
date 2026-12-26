@@ -7,7 +7,6 @@ import {
   Bell,
   Calendar,
   CalendarClock,
-  CalendarDays,
   CheckSquare,
   Clock,
   History,
@@ -165,13 +164,19 @@ export const DashboardPage: React.FC = () => {
   const todayMarkedCount = todaySessions.length;
   const todayTotalPeriods = todayPeriodSlots.length || 5;
 
-  const todayPresentSum = useMemo(() => {
-    return todaySessions.reduce((acc, s) => acc + s.presentCount, 0);
+  // Latest submitted attendance period for today (do not sum across previous periods)
+  const latestTodaySession = useMemo(() => {
+    if (todaySessions.length === 0) return null;
+    return [...todaySessions].sort((a, b) => {
+      if (b.periodNumber !== a.periodNumber) {
+        return b.periodNumber - a.periodNumber;
+      }
+      return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    })[0];
   }, [todaySessions]);
 
-  const todayAbsentSum = useMemo(() => {
-    return todaySessions.reduce((acc, s) => acc + s.absentCount, 0);
-  }, [todaySessions]);
+  const todayPresentCount = latestTodaySession?.presentCount ?? 0;
+  const todayAbsentCount = latestTodaySession?.absentCount ?? 0;
 
   const parseDueTimeMinutes = (timeStr?: string): number => {
     if (!timeStr) return Number.MAX_SAFE_INTEGER;
@@ -262,77 +267,42 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. QUICK ACTION CARDS (4 Horizontal Buttons matching reference)           */}
+      {/* 2. PRIMARY DASHBOARD ACTION (Mark Attendance)                             */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 gap-3 min-[340px]:grid-cols-2 md:grid-cols-4 lg:gap-4">
-        <button
-          type="button"
-          onClick={() =>
-            navigate(
-              `/attendance?date=${todayDate}&dayOrder=${selectedDayOrder?.code || 'A'}`
-            )
-          }
-          className="flex h-full w-full items-center justify-between gap-3 rounded-xl bg-[#0866D6] px-4 py-3 text-left text-white shadow-sm transition-all hover:bg-[#0757B8] active:scale-[0.98] cursor-pointer"
-        >
-          <span className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/20 text-white">
-              <CheckSquare className="h-4.5 w-4.5" />
-            </span>
-            <span className="text-xs font-bold leading-snug break-words sm:text-[13px]">
+      <button
+        type="button"
+        onClick={() =>
+          navigate(
+            `/attendance?date=${todayDate}&dayOrder=${selectedDayOrder?.code || 'A'}`
+          )
+        }
+        className="group flex w-full items-center justify-between gap-4 rounded-2xl bg-[#0866D6] px-4 py-3.5 text-left text-white shadow-sm transition-all hover:bg-[#0757B8] active:scale-[0.99] sm:px-6 sm:py-4 cursor-pointer"
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-3.5 sm:gap-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">
+            <CheckSquare className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-display text-sm font-extrabold tracking-tight sm:text-base">
               Mark Attendance
             </span>
-          </span>
-          <ArrowRight className="h-4 w-4 shrink-0 opacity-90" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/students')}
-          className="flex h-full w-full items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:border-[#0866D6]/35 hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
-        >
-          <span className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EAF4FC] text-[#0866D6] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
-              <Users className="h-4.5 w-4.5" />
-            </span>
-            <span className="text-xs font-bold leading-snug break-words text-slate-900 sm:text-[13px] dark:text-slate-100">
-              View Students
+            <span className="mt-0.5 block truncate text-[11px] font-medium text-white/85 sm:text-xs">
+              {selectedDayOrder?.code
+                ? `Day Order ${selectedDayOrder.code} • `
+                : ''}
+              {todayTotalPeriods > 0
+                ? todayMarkedCount === todayTotalPeriods
+                  ? 'All periods marked for today'
+                  : `${todayTotalPeriods - todayMarkedCount} of ${todayTotalPeriods} period(s) remaining today`
+                : 'Take and save today’s class attendance'}
             </span>
           </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/timetable')}
-          className="flex h-full w-full items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:border-[#0866D6]/35 hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
-        >
-          <span className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EAF4FC] text-[#0866D6] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
-              <CalendarDays className="h-4.5 w-4.5" />
-            </span>
-            <span className="text-xs font-bold leading-snug break-words text-slate-900 sm:text-[13px] dark:text-slate-100">
-              View Timetable
-            </span>
-          </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAddReminderModalOpen(true)}
-          className="flex h-full w-full items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:border-[#0866D6]/35 hover:bg-slate-50 active:scale-[0.98] cursor-pointer dark:border-slate-800 dark:bg-[#111B27] dark:hover:bg-[#172434]"
-        >
-          <span className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EAF4FC] text-[#0866D6] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
-              <Bell className="h-4.5 w-4.5" />
-            </span>
-            <span className="text-xs font-bold leading-snug break-words text-slate-900 sm:text-[13px] dark:text-slate-100">
-              Add Reminder
-            </span>
-          </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-        </button>
-      </div>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white transition-colors group-hover:bg-white/25 sm:px-4">
+          <span className="hidden sm:inline">Open</span>
+          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+        </span>
+      </button>
 
       {/* ========================================================================= */}
       {/* 3. FOUR SUMMARY CARDS IN ONE ROW                                          */}
@@ -418,9 +388,9 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className="font-display text-xl font-extrabold tracking-tight sm:text-2xl">
-                  <span className="text-[#60A5FA]">{todayPresentSum}P</span>
+                  <span className="text-[#60A5FA]">{todayPresentCount}P</span>
                   <span className="mx-1 text-slate-400">/</span>
-                  <span className="text-rose-400">{todayAbsentSum}A</span>
+                  <span className="text-rose-400">{todayAbsentCount}A</span>
                 </p>
                 <p className="mt-1 text-xs font-semibold leading-snug text-slate-100">
                   Today&apos;s Attendance
@@ -431,8 +401,8 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <p className="mt-2 text-[11px] leading-snug text-slate-300/85">
-              {todayMarkedCount > 0
-                ? `Across ${todayMarkedCount} marked period(s)`
+              {latestTodaySession
+                ? `Latest: Period ${latestTodaySession.periodNumber}`
                 : 'No periods recorded yet'}
             </p>
           </div>
@@ -525,14 +495,14 @@ export const DashboardPage: React.FC = () => {
           label="Today's Attendance"
           value={
             <span className="inline-flex items-baseline gap-1.5">
-              <span className="text-[#0866D6] dark:text-[#66B8FA]">{todayPresentSum}P</span>
+              <span className="text-[#0866D6] dark:text-[#66B8FA]">{todayPresentCount}P</span>
               <span className="text-slate-300 dark:text-slate-600">/</span>
-              <span className="text-red-600 dark:text-red-400">{todayAbsentSum}A</span>
+              <span className="text-red-600 dark:text-red-400">{todayAbsentCount}A</span>
             </span>
           }
           helper={
-            todayMarkedCount > 0
-              ? `Across ${todayMarkedCount} marked period(s)`
+            latestTodaySession
+              ? `Latest: Period ${latestTodaySession.periodNumber}`
               : 'No periods recorded yet'
           }
           icon={<CheckSquare className="h-5 w-5" />}

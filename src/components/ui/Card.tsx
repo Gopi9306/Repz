@@ -27,7 +27,7 @@ export const Card: React.FC<CardProps> = ({
     <Component
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-[#111B27] ${PADDING_CLASSES[padding]} ${
+      className={`rounded-2xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_12px_-6px_rgba(15,23,42,0.05)] dark:border-slate-800 dark:bg-[#111B27] dark:shadow-none ${PADDING_CLASSES[padding]} ${
         interactive || onClick
           ? 'w-full text-left transition-all duration-150 hover:border-[#0878D1]/35 hover:shadow-sm active:scale-[0.99] cursor-pointer'
           : ''

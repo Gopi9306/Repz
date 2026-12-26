@@ -1,5 +1,10 @@
 import * as XLSX from 'xlsx';
-import { CustomColumn, Student } from '../types';
+import { Student } from '../types';
+import {
+  normalizeHostelOrDayScholar,
+  validateStudentEmail,
+  validateStudentPhone,
+} from './studentValidation';
 
 export interface ImportPreviewRow {
   rowNumber: number;
@@ -8,7 +13,9 @@ export interface ImportPreviewRow {
   rollNumber?: string;
   email?: string;
   phone?: string;
-  extraData: Record<string, string>;
+  umis?: string;
+  emis?: string;
+  hostelOrDayScholar?: string;
   isValid: boolean;
   validationError?: string;
 }
@@ -20,12 +27,17 @@ export interface ParseResult {
   totalRows: number;
 }
 
+function formatCellValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value).trim();
+}
+
 /**
- * Parses an Excel (.xlsx/.xls) or CSV file into preview rows matching the class schema
+ * Parses an Excel (.xlsx/.xls) or CSV file into preview rows matching the Student Details structure:
+ * Register Number | Student Name | Roll Number | Email | Phone | UMIS | EMIS | Hostel / Day Scholar
  */
 export async function parseStudentFile(
   file: File,
-  existingCustomCols: CustomColumn[],
   existingRegNos: Set<string>
 ): Promise<ParseResult> {
   const data = await file.arrayBuffer();
@@ -37,9 +49,9 @@ export async function parseStudentFile(
     throw new Error('The uploaded file contains no sheets or data.');
   }
 
-  // Parse to JSON array of objects
   const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
     defval: '',
+    raw: false,
   });
 
   if (rawRows.length === 0) {
@@ -48,16 +60,18 @@ export async function parseStudentFile(
 
   const detectedColumns = Object.keys(rawRows[0] || {});
 
-  // Identify column mappings based on common header names
   const findKey = (possibleNames: string[]): string | undefined => {
     return detectedColumns.find((col) =>
-      possibleNames.some((p) => col.trim().toLowerCase() === p.toLowerCase())
+      possibleNames.some(
+        (p) => col.trim().toLowerCase().replace(/\s+/g, ' ') === p.toLowerCase()
+      )
     );
   };
 
   const regCol = findKey([
     'register number',
     'reg no',
+    'reg. no',
     'regno',
     'reg_no',
     'register_number',
@@ -65,57 +79,82 @@ export async function parseStudentFile(
     'reg',
   ]);
   const nameCol = findKey(['student name', 'name', 'full name', 'student_name']);
-  const rollCol = findKey(['roll number', 'roll no', 'rollno', 'roll_number', 'roll']);
-  const emailCol = findKey(['email', 'email address', 'student email']);
+  const rollCol = findKey(['roll number', 'roll no', 'roll. no', 'rollno', 'roll_number', 'roll']);
+  const emailCol = findKey(['email', 'email address', 'college email', 'student email']);
   const phoneCol = findKey(['phone', 'phone number', 'contact', 'mobile', 'mobile number']);
+  const umisCol = findKey(['umis', 'umis id', 'umis no', 'umis number', 'umis_id']);
+  const emisCol = findKey(['emis', 'emis id', 'emis no', 'emis number', 'emis_id']);
+  const hostelCol = findKey([
+    'hostel / day scholar',
+    'hostel/day scholar',
+    'hostel / dayscholar',
+    'hostel/dayscholar',
+    'hostel or day scholar',
+    'hostel_or_day_scholar',
+    'hostel_day_scholar',
+    'residence',
+    'hostel',
+  ]);
 
   const validRows: ImportPreviewRow[] = [];
   const invalidRows: ImportPreviewRow[] = [];
   const seenInBatch = new Set<string>();
 
   rawRows.forEach((row, index) => {
-    const rowNumber = index + 2; // considering 1-based index and header row
-    const regValue = String(regCol ? row[regCol] : row['Register Number'] || row['Reg No'] || '').trim();
-    const nameValue = String(nameCol ? row[nameCol] : row['Name'] || row['Student Name'] || '').trim();
-    const rollValue = String(rollCol ? row[rollCol] : row['Roll Number'] || row['Roll No'] || '').trim();
-    const emailValue = String(emailCol ? row[emailCol] : row['Email'] || '').trim();
-    const phoneValue = String(phoneCol ? row[phoneCol] : row['Phone'] || '').trim();
+    const rowNumber = index + 2;
+    const regValue = formatCellValue(regCol ? row[regCol] : row['Register Number'] || row['Reg No']);
+    const nameValue = formatCellValue(
+      nameCol ? row[nameCol] : row['Student Name'] || row['Name']
+    );
+    const rollValue = formatCellValue(rollCol ? row[rollCol] : row['Roll Number'] || row['Roll No']);
+    const emailValue = formatCellValue(emailCol ? row[emailCol] : row['Email']);
+    const phoneValue = formatCellValue(phoneCol ? row[phoneCol] : row['Phone']);
+    const umisValue = formatCellValue(umisCol ? row[umisCol] : row['UMIS']);
+    const emisValue = formatCellValue(emisCol ? row[emisCol] : row['EMIS']);
+    const hostelValue = normalizeHostelOrDayScholar(
+      formatCellValue(
+        hostelCol
+          ? row[hostelCol]
+          : row['Hostel / Day Scholar'] || row['Residence']
+      )
+    );
 
-    // Map remaining columns to extraData
-    const extraData: Record<string, string> = {};
-    existingCustomCols.forEach((col) => {
-      const matchCol = findKey([col.name, col.key]);
-      if (matchCol && row[matchCol] !== undefined) {
-        extraData[col.key] = String(row[matchCol]).trim();
-      }
-    });
+    const normalizedReg = regValue.toUpperCase();
+    const emailError = validateStudentEmail(emailValue);
+    const phoneError = validateStudentPhone(phoneValue);
 
     let validationError: string | undefined;
 
-    if (!regValue) {
+    if (!normalizedReg) {
       validationError = 'Missing Register Number';
     } else if (!nameValue) {
       validationError = 'Missing Student Name';
-    } else if (existingRegNos.has(regValue.toUpperCase())) {
-      validationError = `Register No. "${regValue}" already exists in class`;
-    } else if (seenInBatch.has(regValue.toUpperCase())) {
-      validationError = `Duplicate Register No. "${regValue}" within this file`;
+    } else if (existingRegNos.has(normalizedReg)) {
+      validationError = `Register No. "${normalizedReg}" already exists in class`;
+    } else if (seenInBatch.has(normalizedReg)) {
+      validationError = `Duplicate Register No. "${normalizedReg}" within this file`;
+    } else if (emailError) {
+      validationError = emailError;
+    } else if (phoneError) {
+      validationError = phoneError;
     }
 
     const previewRow: ImportPreviewRow = {
       rowNumber,
-      registerNumber: regValue.toUpperCase(),
+      registerNumber: normalizedReg,
       name: nameValue,
-      rollNumber: rollValue,
+      rollNumber: rollValue.toUpperCase(),
       email: emailValue,
       phone: phoneValue,
-      extraData,
+      umis: umisValue,
+      emis: emisValue,
+      hostelOrDayScholar: hostelValue,
       isValid: !validationError,
       validationError,
     };
 
     if (previewRow.isValid) {
-      seenInBatch.add(regValue.toUpperCase());
+      seenInBatch.add(normalizedReg);
       validRows.push(previewRow);
     } else {
       invalidRows.push(previewRow);
@@ -131,40 +170,37 @@ export async function parseStudentFile(
 }
 
 /**
- * Exports current student roster to Excel (.xlsx)
+ * Exports current student roster to Excel (.xlsx) using the exact Student Details columns:
+ * S.No. | Register Number | Student Name | Roll Number | Email | Phone | UMIS | EMIS | Hostel / Day Scholar
  */
-export function exportStudentsToExcel(
-  students: Student[],
-  customColumns: CustomColumn[],
-  className: string
-) {
-  const exportData = students.map((stu, index) => {
-    const row: Record<string, string | number> = {
-      'S.No': index + 1,
-      'Register Number': stu.registerNumber,
-      'Student Name': stu.name,
-      'Roll Number': stu.rollNumber || '',
-      Email: stu.email || '',
-      Phone: stu.phone || '',
-      'Attendance %': `${stu.attendancePercentage || 0}%`,
-      'Classes Attended': stu.classesAttended || 0,
-      'Total Classes': stu.totalClasses || 0,
-    };
-
-    // Append dynamic custom columns
-    customColumns.forEach((col) => {
-      row[col.name] = (stu.extraData?.[col.key] as string) || '';
-    });
-
-    return row;
-  });
+export function exportStudentsToExcel(students: Student[], className: string) {
+  const exportData = students.map((stu, index) => ({
+    'S.No.': index + 1,
+    'Register Number': stu.registerNumber,
+    'Student Name': stu.name,
+    'Roll Number': stu.rollNumber || '',
+    Email: stu.email || '',
+    Phone: stu.phone || '',
+    UMIS: stu.umis || '',
+    EMIS: stu.emis || '',
+    'Hostel / Day Scholar': stu.hostelOrDayScholar || '',
+  }));
 
   const worksheet = XLSX.utils.json_to_sheet(exportData);
 
-  // Auto-width columns
-  const colKeys = Object.keys(exportData[0] || {});
-  worksheet['!cols'] = colKeys.map((key) => ({
-    wch: Math.max(key.length + 4, 15),
+  const headers = [
+    'S.No.',
+    'Register Number',
+    'Student Name',
+    'Roll Number',
+    'Email',
+    'Phone',
+    'UMIS',
+    'EMIS',
+    'Hostel / Day Scholar',
+  ];
+  worksheet['!cols'] = headers.map((key) => ({
+    wch: key === 'S.No.' ? 8 : Math.max(key.length + 6, 16),
   }));
 
   const workbook = XLSX.utils.book_new();
@@ -177,22 +213,25 @@ export function exportStudentsToExcel(
 }
 
 /**
- * Downloads a sample Excel template for representative imports
+ * Downloads a sample Excel template matching the Student Details structure
  */
-export function downloadImportTemplate(customColumns: CustomColumn[]) {
-  const sampleHeaders: Record<string, string> = {
+export function downloadImportTemplate() {
+  const sampleRow = {
     'Register Number': 'REG240101',
     'Student Name': 'Sample Student',
     'Roll Number': '24CS001',
     Email: 'student@college.edu',
     Phone: '+91 98450 00000',
+    UMIS: '240100123456',
+    EMIS: '330100987654',
+    'Hostel / Day Scholar': 'Day Scholar',
   };
 
-  customColumns.forEach((col) => {
-    sampleHeaders[col.name] = `Sample ${col.name}`;
-  });
+  const ws = XLSX.utils.json_to_sheet([sampleRow]);
+  ws['!cols'] = Object.keys(sampleRow).map((key) => ({
+    wch: Math.max(key.length + 6, 18),
+  }));
 
-  const ws = XLSX.utils.json_to_sheet([sampleHeaders]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Roster Template');
 

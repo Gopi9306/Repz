@@ -697,24 +697,124 @@ export const calendarService = {
   },
 
   /**
-   * Delete a date override from Supabase
+   * Atomically deletes a date override AND all attendance records recorded on that exact
+   * overridden date, then clears any stored manual day-order log so the original uploaded
+   * college calendar day order is restored automatically.
    */
-  async deleteOverride(classId: string, dateStr: string): Promise<void> {
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase
-        .from('calendar_overrides')
-        .delete()
-        .eq('class_id', classId)
-        .eq('date', dateStr);
+  async deleteOverride(
+    classId: string,
+    dateStr: string
+  ): Promise<{ deletedOverrideCount: number; deletedSessionsCount: number; deletedDate: string }> {
+    let deletedOverrideCount = 0;
+    let deletedSessionsCount = 0;
 
-      if (error) {
-        throw new Error(error.message || 'Failed to delete date override from database.');
+    if (isSupabaseConfigured && supabase) {
+      // Prefer atomic PostgreSQL transaction RPC when migration 20261224000005 is applied
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        'delete_calendar_override_with_attendance',
+        {
+          p_class_id: classId,
+          p_date: dateStr,
+        }
+      );
+
+      if (!rpcError && rpcData) {
+        const res = rpcData as {
+          deletedOverrideCount: number;
+          deletedSessionsCount: number;
+          deletedDate: string;
+        };
+        deletedOverrideCount = res.deletedOverrideCount ?? 0;
+        deletedSessionsCount = res.deletedSessionsCount ?? 0;
+      } else {
+        const rpcMissing =
+          rpcError?.code === 'PGRST202' ||
+          /could not find the function/i.test(rpcError?.message || '');
+
+        if (rpcError && !rpcMissing) {
+          throw new Error(rpcError.message || 'Failed to delete date override from database.');
+        }
+
+        // Safe fallback: verify the override exists BEFORE touching any attendance records
+        const { data: existingOvr, error: lookupErr } = await supabase
+          .from('calendar_overrides')
+          .select('id')
+          .eq('class_id', classId)
+          .eq('date', dateStr)
+          .maybeSingle();
+
+        if (lookupErr) {
+          throw new Error(lookupErr.message || 'Could not verify date override before deletion.');
+        }
+
+        if (!existingOvr) {
+          return {
+            deletedOverrideCount: 0,
+            deletedSessionsCount: 0,
+            deletedDate: dateStr,
+          };
+        }
+
+        // 1. Delete attendance sessions for ONLY this exact overridden date (entries cascade)
+        const { data: deletedSessions, error: attDelErr } = await supabase
+          .from('attendance_sessions')
+          .delete()
+          .eq('class_id', classId)
+          .eq('date', dateStr)
+          .select('id');
+
+        if (attDelErr) {
+          throw new Error(
+            attDelErr.message || 'Failed to delete attendance records for this overridden date.'
+          );
+        }
+        deletedSessionsCount = deletedSessions?.length ?? 0;
+
+        // 2. Clear manual daily day-order log for this date to restore calendar day order
+        await supabase
+          .from('daily_day_order_logs')
+          .delete()
+          .eq('class_id', classId)
+          .eq('date', dateStr);
+
+        // 3. Delete the date override itself
+        const { error: ovrDelErr } = await supabase
+          .from('calendar_overrides')
+          .delete()
+          .eq('class_id', classId)
+          .eq('date', dateStr);
+
+        if (ovrDelErr) {
+          throw new Error(ovrDelErr.message || 'Failed to delete date override from database.');
+        }
+        deletedOverrideCount = 1;
       }
     }
 
+    // Clear local overrides, sessions, and day-order caches for this date
     const existing = await this.getOverrides(classId);
     const updated = existing.filter((o) => o.date !== dateStr);
     localStorage.setItem(`${STORAGE_PREFIX}overrides_${classId}`, JSON.stringify(updated));
+
+    const attCacheKey = `repz_attendance_sessions_${classId}`;
+    const rawAttCache = localStorage.getItem(attCacheKey);
+    if (rawAttCache) {
+      try {
+        const parsed = JSON.parse(rawAttCache) as Array<{ date?: string }>;
+        localStorage.setItem(
+          attCacheKey,
+          JSON.stringify(parsed.filter((s) => s.date !== dateStr))
+        );
+      } catch {
+        // ignore malformed cache
+      }
+    }
+
+    return {
+      deletedOverrideCount,
+      deletedSessionsCount,
+      deletedDate: dateStr,
+    };
   },
 
   /**

@@ -802,17 +802,17 @@ export const TimetableSetupPage: React.FC = () => {
 
       {/* Complete Semester Timetable Matrix Grid (All Day Orders side by side) */}
       <Card padding="none" className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-4 py-3.5 sm:px-5 dark:border-slate-800 dark:bg-[#0E1621]">
+        <div className="repz-table-toolbar flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5 dark:border-slate-800 dark:bg-[#0E1621]">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
             <FileSpreadsheet className="h-4 w-4 text-[#0878D1]" />
             <span>Complete Semester Timetable Matrix</span>
           </div>
-          <span className="text-[11px] text-slate-400">Reusable across the semester</span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">Reusable across the semester</span>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-100/70 text-slate-600 uppercase tracking-wider dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400">
+          <table className="repz-table">
+            <thead className="repz-table-head uppercase tracking-wider dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400">
               <tr>
                 <th className="px-3 py-3 w-28 text-center">Day Order</th>
                 {DEFAULT_PERIOD_TIMES.map((t) => (
@@ -825,7 +825,7 @@ export const TimetableSetupPage: React.FC = () => {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
               {dayOrders.map((dOrder) => {
                 const isSelected = dOrder.code === selectedDayOrderCode;
                 return (
@@ -1459,16 +1459,16 @@ export const TimetableSetupPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-500 dark:bg-slate-800">
+              <div className="max-h-56 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-[#111B27] dark:shadow-none">
+                <table className="repz-table">
+                  <thead className="repz-table-head sticky top-0 text-[10px] uppercase dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                     <tr>
-                      <th className="p-2">Day / Period</th>
-                      <th className="p-2">Course(s) &amp; Type</th>
-                      <th className="p-2">Faculty &amp; Batch Allocations</th>
+                      <th className="p-2.5">Day / Period</th>
+                      <th className="p-2.5">Course(s) &amp; Type</th>
+                      <th className="p-2.5">Faculty &amp; Batch Allocations</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
                     {excelPreview.slots.map((slot, idx) => (
                       <tr key={idx}>
                         <td className="p-2 align-top whitespace-nowrap font-bold text-[#0878D1]">

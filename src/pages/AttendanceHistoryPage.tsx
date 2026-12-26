@@ -3,8 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   Calendar,
-  CalendarDays,
-  CheckCircle2,
   ChevronRight,
   Edit2,
   History,
@@ -29,7 +27,6 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
 import { SearchBar } from '../components/ui/SearchBar';
-import { StatTile } from '../components/ui/StatTile';
 
 type FilterScope = '7days' | 'today' | 'with-absentees' | 'mine' | 'corep';
 
@@ -158,33 +155,6 @@ export const AttendanceHistoryPage: React.FC = () => {
     }));
   }, [filteredSessions]);
 
-  // WEEKLY & DAILY SUMMARY METRICS (Calculated for the current 7-day retention period)
-  const weeklySummary = useMemo(() => {
-    let totalClassesHeld = 0;
-    let totalPresentMarks = 0;
-    let totalAbsentMarks = 0;
-
-    sessions.forEach((s) => {
-      totalClassesHeld += 1;
-      totalPresentMarks += s.presentCount;
-      totalAbsentMarks += s.absentCount;
-    });
-
-    const totalAttendanceMarks = totalPresentMarks + totalAbsentMarks;
-    const avgAttendancePercentage =
-      totalAttendanceMarks > 0
-        ? Math.round((totalPresentMarks / totalAttendanceMarks) * 100)
-        : 100;
-
-    return {
-      totalClassesHeld,
-      totalPresentMarks,
-      totalAbsentMarks,
-      avgAttendancePercentage,
-      activeDaysCount: new Set(sessions.map((s) => s.date)).size,
-    };
-  }, [sessions]);
-
   // Resolve absent students for the detail modal
   const absentStudentsList = useMemo(() => {
     if (!selectedSession) return [];
@@ -216,44 +186,7 @@ export const AttendanceHistoryPage: React.FC = () => {
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. WEEKLY SUMMARY CARDS (Total classes, attendance rate, absentees)       */}
-      {/* ========================================================================= */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <StatTile
-          label="7-Day Sessions"
-          value={weeklySummary.totalClassesHeld}
-          helper={`Across ${weeklySummary.activeDaysCount} teaching days`}
-          icon={<CalendarDays className="h-5 w-5" />}
-          tone="primary"
-        />
-
-        <StatTile
-          label="Class Average"
-          value={sessions.length > 0 ? `${weeklySummary.avgAttendancePercentage}%` : '—'}
-          helper="Past 7 days average"
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          tone="success"
-        />
-
-        <StatTile
-          label="Present Marks"
-          value={weeklySummary.totalPresentMarks}
-          helper="Student attendances"
-          icon={<UserCheck className="h-5 w-5" />}
-          tone="primary"
-        />
-
-        <StatTile
-          label="Absentee Marks"
-          value={weeklySummary.totalAbsentMarks}
-          helper="Absences recorded"
-          icon={<UserX className="h-5 w-5" />}
-          tone="absent"
-        />
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 3. SEARCH & DATE / SUBJECT FILTERS                                        */}
+      {/* 2. SEARCH & DATE / SUBJECT FILTERS                                        */}
       {/* ========================================================================= */}
       <div className="space-y-3">
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-slate-800 dark:bg-[#111B27]">

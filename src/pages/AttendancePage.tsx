@@ -15,6 +15,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserX,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -212,10 +213,21 @@ export const AttendancePage: React.FC = () => {
 
   // Confirmation Modal & UI feedback
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(
+    null
+  );
+
+  const showToast = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
+    setToast({ message, type });
+  };
+  const setToastMsg = (message: string | null) => {
+    setToast(message ? { message, type: 'success' } : null);
+  };
 
   // Overrides modal state
   const [overrideModalOpen, setOverrideModalOpen] = useState(false);
+  const [deleteOverrideModalOpen, setDeleteOverrideModalOpen] = useState(false);
+  const [isDeletingOverride, setIsDeletingOverride] = useState(false);
   const [overrideType, setOverrideType] = useState<CalendarOverrideType>('holiday');
   const [overrideDayOrder, setOverrideDayOrder] = useState('A');
   const [overrideIsHoliday, setOverrideIsHoliday] = useState(true);
@@ -236,14 +248,50 @@ export const AttendancePage: React.FC = () => {
         approvedByRepName: activeRep.fullName,
       });
 
-      await qc.invalidateQueries({ queryKey: repzKeys.dateStatus(classId, selectedDate) });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: repzKeys.dateStatus(classId, selectedDate) }),
+        qc.invalidateQueries({ queryKey: repzKeys.dailyDayOrder(classId, selectedDate) }),
+      ]);
       setOverrideModalOpen(false);
-      setToastMsg(`Override applied successfully for ${selectedDate}.`);
+      showToast(`Override applied successfully for ${selectedDate}.`);
     } catch (err: unknown) {
       console.error('Failed to save date override:', err);
-      setToastMsg(err instanceof Error ? err.message : 'Failed to save date override.');
+      showToast(err instanceof Error ? err.message : 'Failed to save date override.', 'error');
     } finally {
       setIsSavingOverride(false);
+    }
+  };
+
+  const handleConfirmDeleteOverride = async () => {
+    setIsDeletingOverride(true);
+    try {
+      const res = await calendarService.deleteOverride(classId, selectedDate);
+      hasDirtyChangesRef.current = false;
+      setManualDayOrderId(null);
+
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: repzKeys.dateStatus(classId, selectedDate) }),
+        qc.invalidateQueries({ queryKey: repzKeys.dailyDayOrder(classId, selectedDate) }),
+        qc.invalidateQueries({ queryKey: repzKeys.dateSessions(classId, selectedDate) }),
+        qc.invalidateQueries({ queryKey: repzKeys.allSessions(classId) }),
+        qc.invalidateQueries({ queryKey: repzKeys.students(classId) }),
+        qc.invalidateQueries({ queryKey: repzKeys.calendars(classId) }),
+      ]);
+
+      setDeleteOverrideModalOpen(false);
+      showToast(
+        res.deletedSessionsCount > 0
+          ? `Date override removed and ${res.deletedSessionsCount} associated attendance session(s) deleted. Original calendar day order restored.`
+          : 'Date override removed. Original calendar day order restored.'
+      );
+    } catch (err: unknown) {
+      console.error('Failed to delete date override:', err);
+      showToast(
+        err instanceof Error ? err.message : 'Failed to delete date override.',
+        'error'
+      );
+    } finally {
+      setIsDeletingOverride(false);
     }
   };
 
@@ -567,17 +615,31 @@ export const AttendancePage: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setOverrideType('rescheduled_working_day');
-              setOverrideIsHoliday(false);
-              setOverrideModalOpen(true);
-            }}
-            className="inline-flex h-7 shrink-0 items-center self-start rounded-full bg-white px-3 text-[11px] font-bold text-red-700 shadow-2xs hover:bg-red-100 sm:self-center cursor-pointer dark:bg-slate-800 dark:text-red-300"
-          >
-            + Date Override
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5 self-start sm:self-center">
+            <button
+              type="button"
+              onClick={() => {
+                setOverrideType('rescheduled_working_day');
+                setOverrideIsHoliday(false);
+                setOverrideModalOpen(true);
+              }}
+              className="inline-flex h-7 shrink-0 items-center rounded-full bg-white px-3 text-[11px] font-bold text-red-700 shadow-2xs hover:bg-red-100 cursor-pointer dark:bg-slate-800 dark:text-red-300"
+            >
+              + Date Override
+            </button>
+            {resolvedDateStatus.source === 'override' && (
+              <button
+                type="button"
+                onClick={() => setDeleteOverrideModalOpen(true)}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-600 hover:bg-red-100 cursor-pointer dark:border-red-800 dark:bg-slate-800 dark:text-red-400"
+                title="Delete date override"
+                aria-label="Delete date override"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : resolvedDateStatus?.source === 'not_found' ? (
         <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
@@ -623,17 +685,31 @@ export const AttendancePage: React.FC = () => {
               {resolvedDateStatus.remarks ? ` • ${resolvedDateStatus.remarks}` : ''}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setOverrideType('day_order_change');
-              setOverrideIsHoliday(false);
-              setOverrideModalOpen(true);
-            }}
-            className="shrink-0 font-semibold text-[#0878D1] hover:underline cursor-pointer dark:text-[#66B8FA]"
-          >
-            Change / Override
-          </button>
+          <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setOverrideType('day_order_change');
+                setOverrideIsHoliday(false);
+                setOverrideModalOpen(true);
+              }}
+              className="shrink-0 font-semibold text-[#0878D1] hover:underline cursor-pointer dark:text-[#66B8FA]"
+            >
+              Change / Override
+            </button>
+            {resolvedDateStatus.source === 'override' && (
+              <button
+                type="button"
+                onClick={() => setDeleteOverrideModalOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 font-semibold text-red-600 transition-colors hover:bg-red-50 cursor-pointer dark:text-red-400 dark:hover:bg-red-950/50"
+                title="Delete date override"
+                aria-label="Delete date override"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
 
@@ -963,8 +1039,49 @@ export const AttendancePage: React.FC = () => {
         </div>
       </Modal>
 
+      {/* Delete Date Override Confirmation Modal */}
+      <Modal
+        open={deleteOverrideModalOpen}
+        onClose={() => {
+          if (!isDeletingOverride) setDeleteOverrideModalOpen(false);
+        }}
+        title="Delete Date Override"
+        subtitle={`Overridden Date: ${selectedDate}`}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            Are you sure you want to delete this date override? All attendance records associated with this override will also be permanently deleted.
+          </p>
+
+          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteOverrideModalOpen(false)}
+              disabled={isDeletingOverride}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={handleConfirmDeleteOverride}
+              disabled={isDeletingOverride}
+              leftIcon={<Trash2 className="h-4 w-4" />}
+            >
+              {isDeletingOverride ? 'Deleting...' : 'Delete Override'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       {/* Global Notification Toast */}
-      <Toast message={toastMsg} type="success" onDismiss={() => setToastMsg(null)} />
+      <Toast
+        message={toast?.message || null}
+        type={toast?.type || 'success'}
+        onDismiss={() => setToast(null)}
+      />
     </div>
   );
 };

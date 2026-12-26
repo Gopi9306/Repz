@@ -59,6 +59,9 @@ export interface Student {
   rollNumber?: string;
   email?: string;
   phone?: string;
+  umis?: string;
+  emis?: string;
+  hostelOrDayScholar?: string;
   attendancePercentage?: number;
   classesAttended?: number;
   totalClasses?: number;
