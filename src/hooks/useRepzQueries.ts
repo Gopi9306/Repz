@@ -8,6 +8,15 @@ import { calendarService } from '../services/calendarService';
 import { attendanceService } from '../services/attendanceService';
 import { remindersService } from '../services/remindersService';
 
+export function useStudentCountQuery(classId: string) {
+  return useQuery({
+    queryKey: repzKeys.studentCount(classId),
+    queryFn: () => studentService.getStudentCount(classId),
+    enabled: Boolean(classId),
+    staleTime: 60 * 1000,
+  });
+}
+
 export function useStudentRegisterListQuery(classId: string) {
   return useQuery({
     queryKey: repzKeys.studentRegisterList(classId),
@@ -141,6 +150,7 @@ export function useClassRealtimeSync(classId: string) {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'students', filter: `class_id=eq.${classId}` },
         () => {
+          qc.invalidateQueries({ queryKey: repzKeys.studentCount(classId) });
           qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
           qc.invalidateQueries({ queryKey: repzKeys.students(classId) });
         }

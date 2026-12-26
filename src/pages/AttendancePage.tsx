@@ -19,6 +19,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { repzKeys } from '../lib/queryClient';
 import {
   useDateSessionsQuery,
@@ -68,6 +69,7 @@ RegisterTile.displayName = 'RegisterTile';
 
 export const AttendancePage: React.FC = () => {
   const { activeRep, coRep, classProfile } = useAuth();
+  const isOnline = useOnlineStatus();
   const classId = classProfile.id;
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
@@ -785,6 +787,7 @@ export const AttendancePage: React.FC = () => {
             )
           }
           disabled={
+            !isOnline ||
             resolvedDateStatus?.isHoliday ||
             !selectedDayOrder ||
             !activePeriod ||
@@ -795,7 +798,9 @@ export const AttendancePage: React.FC = () => {
         >
           {isSubmitting
             ? 'Saving Attendance...'
-            : resolvedDateStatus?.isHoliday
+            : !isOnline
+              ? 'Offline — Reconnect to Save Attendance'
+              : resolvedDateStatus?.isHoliday
               ? 'Holiday (Attendance Disabled)'
               : !selectedDayOrder || !activePeriod
                 ? 'No Valid Day Order Scheduled'
@@ -984,7 +989,7 @@ export const AttendancePage: React.FC = () => {
               type="button"
               variant="primary"
               onClick={handleSaveOverrideFromAttendance}
-              disabled={isSavingOverride}
+              disabled={isSavingOverride || !isOnline}
             >
               {isSavingOverride ? 'Saving Override...' : 'Apply Date Override'}
             </Button>
@@ -1020,7 +1025,7 @@ export const AttendancePage: React.FC = () => {
               type="button"
               variant="danger"
               onClick={handleConfirmDeleteOverride}
-              disabled={isDeletingOverride}
+              disabled={isDeletingOverride || !isOnline}
               leftIcon={<Trash2 className="h-4 w-4" />}
             >
               {isDeletingOverride ? 'Deleting...' : 'Delete Override'}

@@ -23,6 +23,7 @@ export const queryClient = new QueryClient({
 export const repzKeys = {
   classAll: (classId: string) => ['repz', classId] as const,
   studentRegisterList: (classId: string) => ['repz', classId, 'student-registers'] as const,
+  studentCount: (classId: string) => ['repz', classId, 'student-count'] as const,
   students: (classId: string) => ['repz', classId, 'students'] as const,
   customColumns: (classId: string) => ['repz', classId, 'custom-columns'] as const,
   semesters: (classId: string) => ['repz', classId, 'semesters'] as const,

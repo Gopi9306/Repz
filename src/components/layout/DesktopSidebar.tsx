@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, ChevronDown, Layers, LogOut, Moon, Sun } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Layers, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { LogoutConfirmModal } from '../ui/LogoutConfirmModal';
@@ -98,9 +98,9 @@ export const DesktopSidebar: React.FC = () => {
           title={toggleLabel}
           aria-label={toggleLabel}
           aria-expanded={!isCollapsed}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-300 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-300 transition-all duration-150 hover:bg-white/10 hover:text-white active:scale-95 cursor-pointer"
         >
-          <ArrowLeftRight className="h-4 w-4" />
+          {isCollapsed ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
         </button>
       </div>
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -64,6 +64,8 @@ export const AttendanceHistoryPage: React.FC = () => {
   const [selectedSession, setSelectedSession] = useState<AttendanceSessionRecord | null>(null);
   const [studentViewCategory, setStudentViewCategory] = useState<'present' | 'absent' | null>(null);
   const [studentDisplayMode, setStudentDisplayMode] = useState<'with-names' | 'without-names'>('with-names');
+  const [densityLevel, setDensityLevel] = useState(0);
+  const gridContainerRef = useRef<HTMLDivElement>(null);
 
   // Retention Cutoff in Asia/Kolkata
   const todayIST = useMemo(() => getTodayDateIST(), []);
@@ -199,15 +201,133 @@ export const AttendanceHistoryPage: React.FC = () => {
   const activeCategoryStudents =
     studentViewCategory === 'present' ? presentStudentsList : absentStudentsList;
 
+  // Pick initial adaptive density tier based on student count and view mode,
+  // then auto-tighten in useLayoutEffect if the rendered grid exceeds the available height.
+  const baseDensityLevel = useMemo(() => {
+    const count = activeCategoryStudents.length;
+    if (studentDisplayMode === 'without-names') {
+      if (count <= 12) return 0;
+      if (count <= 28) return 1;
+      if (count <= 48) return 2;
+      return 3;
+    }
+    if (count <= 10) return 0;
+    if (count <= 24) return 1;
+    if (count <= 45) return 2;
+    return 3;
+  }, [activeCategoryStudents.length, studentDisplayMode]);
+
+  const effectiveDensity = Math.max(baseDensityLevel, densityLevel);
+
+  const layoutClasses = useMemo(() => {
+    if (studentDisplayMode === 'without-names') {
+      const tiers = [
+        {
+          grid: 'grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
+          card: 'min-h-10 rounded-xl px-2.5 py-2 text-xs sm:text-sm',
+        },
+        {
+          grid: 'grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7',
+          card: 'min-h-8.5 rounded-xl px-2 py-1.5 text-xs',
+        },
+        {
+          grid: 'grid-cols-4 gap-1.5 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-8',
+          card: 'rounded-lg px-1.5 py-1.5 text-[11px] sm:text-xs',
+        },
+        {
+          grid: 'grid-cols-4 min-[390px]:grid-cols-5 gap-1 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10',
+          card: 'rounded-lg px-1 py-1 text-[10.5px] sm:text-[11px]',
+        },
+        {
+          grid: 'grid-cols-5 min-[400px]:grid-cols-6 gap-1 sm:grid-cols-7 md:grid-cols-9 lg:grid-cols-12',
+          card: 'rounded-md px-1 py-0.5 text-[10px]',
+        },
+      ];
+      return tiers[Math.min(effectiveDensity, tiers.length - 1)];
+    }
+
+    const withNamesTiers = [
+      {
+        grid: 'grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3',
+        card: 'rounded-xl px-3 py-2',
+        reg: 'text-xs',
+        name: 'text-xs',
+      },
+      {
+        grid: 'grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4',
+        card: 'rounded-xl px-2.5 py-1.5',
+        reg: 'text-[11px]',
+        name: 'text-[11px]',
+      },
+      {
+        grid: 'grid-cols-2 min-[380px]:grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-5',
+        card: 'rounded-lg px-2 py-1',
+        reg: 'text-[10.5px] leading-tight',
+        name: 'text-[10.5px] leading-tight',
+      },
+      {
+        grid: 'grid-cols-3 min-[430px]:grid-cols-4 gap-1 sm:grid-cols-5 lg:grid-cols-6',
+        card: 'rounded-lg px-1.5 py-1',
+        reg: 'text-[9.5px] sm:text-[10.5px] leading-tight',
+        name: 'text-[9.5px] sm:text-[10.5px] leading-tight',
+      },
+      {
+        grid: 'grid-cols-3 min-[360px]:grid-cols-4 gap-0.5 sm:grid-cols-5 lg:grid-cols-7',
+        card: 'rounded-md px-1 py-0.5',
+        reg: 'text-[9px] sm:text-[10px] leading-tight',
+        name: 'text-[9px] sm:text-[10px] leading-tight',
+      },
+      {
+        grid: 'grid-cols-4 min-[430px]:grid-cols-5 gap-0.5 sm:grid-cols-6 lg:grid-cols-8',
+        card: 'rounded-md px-1 py-0.5',
+        reg: 'text-[8.5px] sm:text-[9.5px] leading-none',
+        name: 'text-[8px] sm:text-[9.5px] leading-none',
+      },
+    ];
+    return withNamesTiers[Math.min(effectiveDensity, withNamesTiers.length - 1)];
+  }, [studentDisplayMode, effectiveDensity]);
+
+  // Reset density override when switching category or mode
+  useLayoutEffect(() => {
+    setDensityLevel(0);
+  }, [studentViewCategory, studentDisplayMode, selectedSession?.id]);
+
+  // Ensure zero vertical overflow inside the screenshot container across all screen sizes
+  useLayoutEffect(() => {
+    if (!selectedSession || !studentViewCategory) return;
+    const el = gridContainerRef.current;
+    if (!el) return;
+
+    const maxTier = studentDisplayMode === 'with-names' ? 5 : 4;
+    const checkAndFit = () => {
+      if (el.scrollHeight > el.clientHeight + 1 && effectiveDensity < maxTier) {
+        setDensityLevel((prev) => Math.max(prev, baseDensityLevel) + 1);
+      }
+    };
+
+    checkAndFit();
+    window.addEventListener('resize', checkAndFit);
+    return () => window.removeEventListener('resize', checkAndFit);
+  }, [
+    selectedSession,
+    studentViewCategory,
+    studentDisplayMode,
+    activeCategoryStudents.length,
+    effectiveDensity,
+    baseDensityLevel,
+  ]);
+
   const openSessionModal = (session: AttendanceSessionRecord) => {
     setSelectedSession(session);
     setStudentViewCategory(null);
     setStudentDisplayMode('with-names');
+    setDensityLevel(0);
   };
 
   const closeSessionModal = () => {
     setSelectedSession(null);
     setStudentViewCategory(null);
+    setDensityLevel(0);
   };
 
   return (
@@ -248,14 +368,14 @@ export const AttendanceHistoryPage: React.FC = () => {
           />
 
           {/* Dropdown Filters: Date & Subject */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             {/* 7-Day Date Filter */}
-            <div className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/70 px-3.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
+            <div className="inline-flex h-10 min-w-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/70 px-3 text-xs text-slate-700 sm:px-3.5 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
               <Calendar className="h-3.5 w-3.5 shrink-0 text-[#0878D1]" />
               <select
                 value={selectedDateFilter}
                 onChange={(e) => setSelectedDateFilter(e.target.value)}
-                className="max-w-[140px] bg-transparent font-semibold text-[#0878D1] focus:outline-none dark:text-[#66B8FA]"
+                className="w-full min-w-0 truncate bg-transparent font-semibold text-[#0878D1] focus:outline-none sm:max-w-[140px] dark:text-[#66B8FA]"
               >
                 <option value="all">All 7 Days</option>
                 {retentionDates.map((dt) => (
@@ -267,12 +387,12 @@ export const AttendanceHistoryPage: React.FC = () => {
             </div>
 
             {/* Subject Filter */}
-            <div className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/70 px-3.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
+            <div className="inline-flex h-10 min-w-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/70 px-3 text-xs text-slate-700 sm:px-3.5 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
               <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#0878D1]" />
               <select
                 value={selectedSubjectFilter}
                 onChange={(e) => setSelectedSubjectFilter(e.target.value)}
-                className="max-w-[160px] truncate bg-transparent font-semibold text-[#0878D1] focus:outline-none dark:text-[#66B8FA]"
+                className="w-full min-w-0 truncate bg-transparent font-semibold text-[#0878D1] focus:outline-none sm:max-w-[160px] dark:text-[#66B8FA]"
               >
                 <option value="all">All Subjects</option>
                 {availableSubjects.map((sub) => (
@@ -385,12 +505,12 @@ export const AttendanceHistoryPage: React.FC = () => {
             return (
               <Card key={dateGroup.date} padding="none" className="overflow-hidden">
                 {/* Date Header with Daily Summary Badge */}
-                <div className="flex flex-col gap-2.5 border-b border-slate-100 bg-slate-50/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-slate-800 dark:bg-[#0E1621]">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex flex-col gap-2 border-b border-slate-100 bg-slate-50/80 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-2.5 sm:px-5 sm:py-3.5 dark:border-slate-800 dark:bg-[#0E1621]">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF4FC] text-[#0878D1] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
                       <Calendar className="h-4 w-4" />
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
                       <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
                         {formatDateDisplayIST(dateGroup.date)}
                       </span>
@@ -402,7 +522,7 @@ export const AttendanceHistoryPage: React.FC = () => {
                   </div>
 
                   {/* Daily Summary Counters */}
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 pl-9.5 text-xs sm:gap-2 sm:pl-0">
                     <span className="hidden text-slate-500 sm:inline">
                       {dateGroup.sessions.length} Period{dateGroup.sessions.length > 1 ? 's' : ''} •
                     </span>
@@ -424,48 +544,44 @@ export const AttendanceHistoryPage: React.FC = () => {
                       <div
                         key={session.id}
                         onClick={() => openSessionModal(session)}
-                        className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/90 sm:px-5 dark:hover:bg-[#172434]/60 cursor-pointer"
+                        className="flex flex-col gap-2.5 px-3.5 py-3.5 transition-colors hover:bg-slate-50/90 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 dark:hover:bg-[#172434]/60 cursor-pointer"
                       >
-                        <div className="flex min-w-0 items-center gap-3.5">
+                        <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-3.5">
                           {/* Period Circle Badge */}
                           <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-2xl bg-[#EAF4FC] text-[#005A9E] dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]">
                             <span className="text-[10px] font-medium opacity-75">Period</span>
                             <span className="text-xs font-extrabold">{session.periodNumber}</span>
                           </div>
 
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="min-w-0 text-sm font-semibold leading-snug break-words text-slate-900 sm:truncate dark:text-slate-100">
                                 {session.subjectName}
                               </p>
+                              <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-300 sm:hidden" />
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <Badge variant="neutral">{session.subjectCode}</Badge>
-                              <span className="text-[11px] text-slate-400">
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                 {session.timeRange}
                               </span>
                             </div>
 
-                            <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                               <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3 w-3" />
-                                {session.room || 'LH-302'}
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                <span>{session.room || 'LH-302'}</span>
                               </span>
-                              <span>•</span>
-                              <span>Marked by {session.markedByRepName}</span>
-                              {session.absentCount > 0 && (
-                                <>
-                                  <span>•</span>
-                                  <span className="text-red-600 dark:text-red-400 font-semibold">
-                                    {session.absentCount} Absent
-                                  </span>
-                                </>
-                              )}
+                              <span aria-hidden="true">•</span>
+                              <span className="truncate">Marked by {session.markedByRepName}</span>
                             </p>
                           </div>
                         </div>
 
-                        {/* Right: Presence counters & chevron */}
-                        <div className="flex shrink-0 items-center gap-3">
-                          <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center">
+                        {/* Right (Desktop) / Bottom Aligned Row (Mobile): Presence counters & chevron */}
+                        <div className="flex shrink-0 items-center justify-between gap-2 pl-14 sm:justify-end sm:gap-3 sm:pl-0">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                             <Badge variant="primary">
                               <UserCheck className="h-3 w-3" />
                               {session.presentCount}/{session.totalStudents} Present
@@ -481,7 +597,7 @@ export const AttendanceHistoryPage: React.FC = () => {
                             )}
                           </div>
 
-                          <ChevronRight className="h-4 w-4 text-slate-300" />
+                          <ChevronRight className="hidden h-4 w-4 text-slate-300 sm:block" />
                         </div>
                       </div>
                     );
@@ -511,19 +627,22 @@ export const AttendanceHistoryPage: React.FC = () => {
         }
         subtitle={
           selectedSession
-            ? `${formatDateDisplayIST(selectedSession.date)} • Period ${selectedSession.periodNumber} (${selectedSession.timeRange})`
+            ? studentViewCategory
+              ? `${classProfile.classCode} • ${selectedSession.subjectCode} • ${formatDateDisplayIST(selectedSession.date)} • P${selectedSession.periodNumber}`
+              : `${formatDateDisplayIST(selectedSession.date)} • Period ${selectedSession.periodNumber} (${selectedSession.timeRange})`
             : ''
         }
-        maxWidthClass="max-w-xl"
+        maxWidthClass={studentViewCategory ? 'max-w-6xl' : 'max-w-xl'}
+        fitViewport={Boolean(studentViewCategory)}
       >
         {selectedSession && studentViewCategory ? (
-          <div className="space-y-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 sm:gap-3">
             {/* Switch between With Names and Without Names */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-[#0E1621]">
+            <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1.5 dark:border-slate-800 dark:bg-[#0E1621]">
               <button
                 type="button"
                 onClick={() => setStudentDisplayMode('with-names')}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                   studentDisplayMode === 'with-names'
                     ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
@@ -535,7 +654,7 @@ export const AttendanceHistoryPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStudentDisplayMode('without-names')}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                   studentDisplayMode === 'without-names'
                     ? 'bg-white text-[#0878D1] shadow-xs dark:bg-[#172434] dark:text-[#7CC4FA]'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
@@ -546,56 +665,52 @@ export const AttendanceHistoryPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Records View */}
-            {activeCategoryStudents.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-6 text-center text-xs font-medium text-slate-600 dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-300">
-                {studentViewCategory === 'absent'
-                  ? 'No absentees! 100% attendance recorded for this session.'
-                  : 'No students marked present for this session.'}
-              </div>
-            ) : studentDisplayMode === 'with-names' ? (
-              <div
-                className={`max-h-72 overflow-y-auto divide-y rounded-2xl border ${
-                  studentViewCategory === 'present'
-                    ? 'divide-[#0878D1]/10 border-[#0878D1]/20 bg-[#EAF4FC]/30 dark:divide-[#0878D1]/20 dark:border-[#0878D1]/30 dark:bg-[#0878D1]/10'
-                    : 'divide-red-100 border-red-200/80 bg-red-50/40 dark:divide-red-900/40 dark:border-red-900/50 dark:bg-red-950/20'
-                }`}
-              >
-                {activeCategoryStudents.map((stu) => (
-                  <div
-                    key={stu.id}
-                    className="flex items-center justify-between gap-2 p-3 text-xs"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <Avatar
-                        name={stu.name}
-                        size="xs"
-                        variant={studentViewCategory === 'present' ? 'primary' : 'absent'}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
-                          {stu.name}
-                        </p>
-                        <p className="font-mono text-[11px] font-bold text-[#0878D1] dark:text-[#66B8FA]">
-                          {stu.registerNumber}
-                          {stu.rollNumber ? ` (${stu.rollNumber})` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <Badge variant={studentViewCategory === 'present' ? 'primary' : 'absent'}>
-                      {studentViewCategory === 'present' ? 'PRESENT' : 'ABSENT'}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              /* Option 2 – Without Names: Register numbers only, compact grid, no initials */
-              <div className="max-h-72 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-[#0E1621]">
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))]">
+            {/* Single-Screen Adaptive Records Grid (Zero Vertical Scrolling) */}
+            <div
+              ref={gridContainerRef}
+              className="min-h-0 flex-1 overflow-hidden"
+            >
+              {activeCategoryStudents.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-6 text-center text-xs font-medium text-slate-600 dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-300">
+                  {studentViewCategory === 'absent'
+                    ? 'No absentees! 100% attendance recorded for this session.'
+                    : 'No students marked present for this session.'}
+                </div>
+              ) : studentDisplayMode === 'with-names' ? (
+                <div className={`grid ${layoutClasses.grid}`}>
                   {activeCategoryStudents.map((stu) => (
                     <div
                       key={stu.id}
-                      className={`flex min-h-[40px] items-center justify-center rounded-xl border px-2 py-2 text-center font-mono text-xs font-bold tracking-tight break-all ${
+                      className={`flex min-w-0 flex-col justify-center border ${layoutClasses.card} ${
+                        studentViewCategory === 'present'
+                          ? 'border-[#0878D1]/25 bg-[#EAF4FC]/70 dark:border-[#0878D1]/35 dark:bg-[#0878D1]/15'
+                          : 'border-red-200/90 bg-red-50/80 dark:border-red-900/60 dark:bg-red-950/40'
+                      }`}
+                    >
+                      <span
+                        className={`font-mono font-bold tracking-tight ${'reg' in layoutClasses ? layoutClasses.reg : ''} ${
+                          studentViewCategory === 'present'
+                            ? 'text-[#005A9E] dark:text-[#7CC4FA]'
+                            : 'text-red-700 dark:text-red-300'
+                        }`}
+                      >
+                        {stu.registerNumber}
+                      </span>
+                      <span
+                        className={`font-medium break-words text-slate-900 dark:text-slate-100 ${'name' in layoutClasses ? layoutClasses.name : ''}`}
+                      >
+                        {stu.name}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                /* Option 2 – Without Names: Register numbers only, compact adaptive grid */
+                <div className={`grid ${layoutClasses.grid}`}>
+                  {activeCategoryStudents.map((stu) => (
+                    <div
+                      key={stu.id}
+                      className={`flex items-center justify-center border text-center font-mono font-bold tracking-tight ${layoutClasses.card} ${
                         studentViewCategory === 'present'
                           ? 'border-[#0878D1]/25 bg-[#EAF4FC] text-[#005A9E] dark:border-[#0878D1]/40 dark:bg-[#0878D1]/20 dark:text-[#7CC4FA]'
                           : 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300'
@@ -605,11 +720,11 @@ export const AttendanceHistoryPage: React.FC = () => {
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Back & Close Actions */}
-            <div className="flex justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="flex shrink-0 justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
               <Button
                 variant="outline"
                 size="sm"
@@ -676,19 +791,19 @@ export const AttendanceHistoryPage: React.FC = () => {
             </div>
 
             {/* Representative & Schedule Metadata */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs dark:border-slate-800 dark:bg-[#0E1621]">
-              <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs dark:border-slate-800 dark:bg-[#0E1621]">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <Avatar name={selectedSession.markedByRepName} size="sm" variant="primary" />
-                <div>
-                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                     Marked by {selectedSession.markedByRepName}
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="truncate text-[11px] text-slate-500">
                     Day Order {selectedSession.dayOrderCode} • Venue: {selectedSession.room || 'LH-302'}
                   </p>
                 </div>
               </div>
-              <Badge variant="success">Shared &amp; Synced</Badge>
+              <Badge variant="success" className="shrink-0">Shared &amp; Synced</Badge>
             </div>
 
             {/* Retention Notice */}

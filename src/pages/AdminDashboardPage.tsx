@@ -29,12 +29,18 @@ import {
 } from '../services/adminService';
 import type { RepSlot } from '../types';
 import { formatDateDisplayIST, getTodayDateIST } from '../utils/retentionUtils';
+import {
+  isValidFourDigitPasscode,
+  sanitizeFourDigitInput,
+} from '../services/secretPasscodeService';
+import { validateStrongPassword } from '../utils/passwordValidation';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { LogoutConfirmModal } from '../components/ui/LogoutConfirmModal';
 import { Modal } from '../components/ui/Modal';
 import { SearchBar } from '../components/ui/SearchBar';
+import { SecretPasscodeSection } from '../components/ui/SecretPasscodeSection';
 import { Toast } from '../components/ui/Toast';
 
 const ABSENTEE_CARD_PALETTES = [
@@ -119,6 +125,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [isSavingRep, setIsSavingRep] = useState(false);
   const [repFormError, setRepFormError] = useState<string | null>(null);
   const [showRepPassword, setShowRepPassword] = useState(false);
+  const [showRepPasscode, setShowRepPasscode] = useState(false);
+  const [showRepConfirmPasscode, setShowRepConfirmPasscode] = useState(false);
 
   const [repForm, setRepForm] = useState({
     classId: '',
@@ -129,6 +137,8 @@ export const AdminDashboardPage: React.FC = () => {
     email: '',
     phone: '',
     password: '',
+    secretPasscode: '',
+    confirmSecretPasscode: '',
   });
 
   const fetchRepUsersAndClasses = useCallback(async () => {
@@ -366,6 +376,8 @@ export const AdminDashboardPage: React.FC = () => {
   const openAssignRepModal = (cls: AdminClassOption) => {
     setRepFormError(null);
     setShowRepPassword(false);
+    setShowRepPasscode(false);
+    setShowRepConfirmPasscode(false);
     const available = repUsers.filter((r) => r.classId !== cls.id);
     const hasPrimary = (repsByClassId.get(cls.id) || []).some((r) => r.slot === 'Primary Rep');
     setAssignSlot(hasPrimary ? 'Co-Rep' : 'Primary Rep');
@@ -380,6 +392,8 @@ export const AdminDashboardPage: React.FC = () => {
       email: '',
       phone: '',
       password: '',
+      secretPasscode: '',
+      confirmSecretPasscode: '',
     });
     setAssignClassTarget(cls);
   };
@@ -430,6 +444,14 @@ export const AdminDashboardPage: React.FC = () => {
       setRepFormError('Password must be at least 6 characters.');
       return;
     }
+    if (!isValidFourDigitPasscode(repForm.secretPasscode)) {
+      setRepFormError('Secret Passcode must contain exactly 4 numeric digits.');
+      return;
+    }
+    if (repForm.secretPasscode !== repForm.confirmSecretPasscode) {
+      setRepFormError('Secret Passcode and Confirm Secret Passcode do not match.');
+      return;
+    }
 
     setIsSavingRep(true);
     try {
@@ -442,6 +464,7 @@ export const AdminDashboardPage: React.FC = () => {
         rollNumber: repForm.rollNumber,
         phone: repForm.phone,
         password: repForm.password,
+        secretPasscode: repForm.secretPasscode,
       });
       await fetchRepUsersAndClasses();
       setAssignClassTarget(null);
@@ -480,6 +503,8 @@ export const AdminDashboardPage: React.FC = () => {
   const openAddRepModal = () => {
     setRepFormError(null);
     setShowRepPassword(false);
+    setShowRepPasscode(false);
+    setShowRepConfirmPasscode(false);
     const defaultClassId = classes[0]?.id || '';
     setRepForm({
       classId: defaultClassId,
@@ -492,6 +517,8 @@ export const AdminDashboardPage: React.FC = () => {
       email: '',
       phone: '',
       password: '',
+      secretPasscode: '',
+      confirmSecretPasscode: '',
     });
     setAddRepModalOpen(true);
   };
@@ -499,6 +526,8 @@ export const AdminDashboardPage: React.FC = () => {
   const openEditRepModal = (rep: AdminRepUserRecord) => {
     setRepFormError(null);
     setShowRepPassword(false);
+    setShowRepPasscode(false);
+    setShowRepConfirmPasscode(false);
     setEditRep(rep);
     setRepForm({
       classId: rep.classId || '',
@@ -509,6 +538,8 @@ export const AdminDashboardPage: React.FC = () => {
       email: rep.email,
       phone: rep.phone,
       password: '',
+      secretPasscode: '',
+      confirmSecretPasscode: '',
     });
   };
 
@@ -529,6 +560,14 @@ export const AdminDashboardPage: React.FC = () => {
       setRepFormError('Password must be at least 6 characters.');
       return;
     }
+    if (!isValidFourDigitPasscode(repForm.secretPasscode)) {
+      setRepFormError('Secret Passcode must contain exactly 4 numeric digits.');
+      return;
+    }
+    if (repForm.secretPasscode !== repForm.confirmSecretPasscode) {
+      setRepFormError('Secret Passcode and Confirm Secret Passcode do not match.');
+      return;
+    }
 
     setIsSavingRep(true);
     try {
@@ -541,6 +580,7 @@ export const AdminDashboardPage: React.FC = () => {
         rollNumber: repForm.rollNumber,
         phone: repForm.phone,
         password: repForm.password,
+        secretPasscode: repForm.secretPasscode,
       });
       await fetchRepUsersAndClasses();
       setAddRepModalOpen(false);
@@ -570,6 +610,18 @@ export const AdminDashboardPage: React.FC = () => {
       setRepFormError('New password must be at least 6 characters.');
       return;
     }
+    const wantsPasscodeUpdate =
+      repForm.secretPasscode.length > 0 || repForm.confirmSecretPasscode.length > 0;
+    if (wantsPasscodeUpdate) {
+      if (!isValidFourDigitPasscode(repForm.secretPasscode)) {
+        setRepFormError('Secret Passcode must contain exactly 4 numeric digits.');
+        return;
+      }
+      if (repForm.secretPasscode !== repForm.confirmSecretPasscode) {
+        setRepFormError('Secret Passcode and Confirm Secret Passcode do not match.');
+        return;
+      }
+    }
 
     setIsSavingRep(true);
     try {
@@ -583,6 +635,9 @@ export const AdminDashboardPage: React.FC = () => {
         phone: repForm.phone,
         newPassword: repForm.password.trim() || undefined,
       });
+      if (wantsPasscodeUpdate) {
+        await adminService.setRepSecretPasscode(editRep.id, repForm.secretPasscode);
+      }
       await fetchRepUsersAndClasses();
       setEditRep(null);
       setToastMsg(`Updated Rep user "${repForm.fullName.trim()}".`);
@@ -612,12 +667,12 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     setPasswordError(null);
 
-    if (newPassword.length < 6) {
-      setPasswordError('New password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setPasswordError('New password and confirm password do not match.');
+    const validationError = validateStrongPassword(newPassword, confirmNewPassword, [
+      adminProfile?.username,
+      adminProfile?.email,
+    ]);
+    if (validationError) {
+      setPasswordError(validationError);
       return;
     }
 
@@ -1324,6 +1379,9 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </form>
         </Card>
+
+        {/* Standalone Secret Passcode button (reveals Settings Card after 5 taps) */}
+        <SecretPasscodeSection role="admin" onNotify={setToastMsg} />
       </main>
 
       {/* ===================================================================== */}
@@ -1475,6 +1533,95 @@ export const AdminDashboardPage: React.FC = () => {
               >
                 {showRepPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-[#0E1621]/70">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                {editRep
+                  ? 'Reset Secret Passcode (Optional — 4 Digits)'
+                  : 'Secret Passcode (Required — 4 Digits)'}
+              </span>
+              {editRep && (
+                <Badge variant={editRep.hasPasscode ? 'success' : 'neutral'}>
+                  {editRep.hasPasscode ? 'Configured' : 'Not Set'}
+                </Badge>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="repz-label">
+                  {editRep ? 'New Secret Passcode' : 'Secret Passcode'}
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    type={showRepPasscode ? 'text' : 'password'}
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    maxLength={4}
+                    required={!editRep}
+                    autoComplete="off"
+                    placeholder={editRep ? '4 digits (optional)' : '4 digits'}
+                    value={repForm.secretPasscode}
+                    onChange={(e) =>
+                      setRepForm({
+                        ...repForm,
+                        secretPasscode: sanitizeFourDigitInput(e.target.value),
+                      })
+                    }
+                    className="repz-input pr-10 font-mono tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRepPasscode((prev) => !prev)}
+                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label={showRepPasscode ? 'Hide secret passcode' : 'Show secret passcode'}
+                  >
+                    {showRepPasscode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="repz-label">Confirm Secret Passcode</label>
+                <div className="relative flex items-center">
+                  <input
+                    type={showRepConfirmPasscode ? 'text' : 'password'}
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    maxLength={4}
+                    required={!editRep || repForm.secretPasscode.length > 0}
+                    autoComplete="off"
+                    placeholder="Re-enter 4 digits"
+                    value={repForm.confirmSecretPasscode}
+                    onChange={(e) =>
+                      setRepForm({
+                        ...repForm,
+                        confirmSecretPasscode: sanitizeFourDigitInput(e.target.value),
+                      })
+                    }
+                    className="repz-input pr-10 font-mono tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRepConfirmPasscode((prev) => !prev)}
+                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label={
+                      showRepConfirmPasscode
+                        ? 'Hide confirm secret passcode'
+                        : 'Show confirm secret passcode'
+                    }
+                  >
+                    {showRepConfirmPasscode ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1903,6 +2050,78 @@ export const AdminDashboardPage: React.FC = () => {
                   >
                     {showRepPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="repz-label">Secret Passcode (4 Digits)</label>
+                  <div className="relative flex items-center">
+                    <input
+                      type={showRepPasscode ? 'text' : 'password'}
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      maxLength={4}
+                      required
+                      autoComplete="off"
+                      placeholder="4 digits"
+                      value={repForm.secretPasscode}
+                      onChange={(e) =>
+                        setRepForm({
+                          ...repForm,
+                          secretPasscode: sanitizeFourDigitInput(e.target.value),
+                        })
+                      }
+                      className="repz-input pr-10 font-mono tracking-widest"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRepPasscode((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      aria-label={showRepPasscode ? 'Hide secret passcode' : 'Show secret passcode'}
+                    >
+                      {showRepPasscode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="repz-label">Confirm Secret Passcode</label>
+                  <div className="relative flex items-center">
+                    <input
+                      type={showRepConfirmPasscode ? 'text' : 'password'}
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      maxLength={4}
+                      required
+                      autoComplete="off"
+                      placeholder="Re-enter 4 digits"
+                      value={repForm.confirmSecretPasscode}
+                      onChange={(e) =>
+                        setRepForm({
+                          ...repForm,
+                          confirmSecretPasscode: sanitizeFourDigitInput(e.target.value),
+                        })
+                      }
+                      className="repz-input pr-10 font-mono tracking-widest"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRepConfirmPasscode((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      aria-label={
+                        showRepConfirmPasscode
+                          ? 'Hide confirm secret passcode'
+                          : 'Show confirm secret passcode'
+                      }
+                    >
+                      {showRepConfirmPasscode ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 

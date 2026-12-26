@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
+import { purgeSensitiveLocalDataCaches } from './networkGuard';
 
 // Asia/Kolkata (IST) is fixed at UTC+05:30 with no Daylight Saving Time
 export const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
@@ -203,17 +204,9 @@ export function clearAllPersistedAuthStorage(): boolean {
         removedAuthArtifact = true;
       }
       localStorage.removeItem(key);
-    } else if (
-      key.startsWith('repz_students_cache_') ||
-      key.startsWith('repz_custom_columns_') ||
-      key.startsWith('repz_attendance_sessions_') ||
-      key.startsWith('repz_reminders_') ||
-      key.startsWith('repz_tt_') ||
-      key.startsWith('repz_calendar_')
-    ) {
-      localStorage.removeItem(key);
     }
   }
+  purgeSensitiveLocalDataCaches();
 
   const sessionKeys = Object.keys(sessionStorage);
   for (const key of sessionKeys) {

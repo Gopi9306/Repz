@@ -23,7 +23,7 @@ import {
   useRemindersQuery,
   useSemestersQuery,
   useSessionSummariesQuery,
-  useStudentsQuery,
+  useStudentCountQuery,
 } from '../hooks/useRepzQueries';
 import {
   DayOrder,
@@ -68,10 +68,12 @@ export const DashboardPage: React.FC = () => {
   const remindersQuery = useRemindersQuery(classId);
   const liveReminders = remindersQuery.data ?? [];
 
-  const studentsQuery = useStudentsQuery(classId);
-  const students = studentsQuery.data ?? [];
+  const studentCountQuery = useStudentCountQuery(classId);
 
-  const totalStudentsCount = students.length > 0 ? students.length : classProfile.totalStudents;
+  const totalStudentsCount =
+    typeof studentCountQuery.data === 'number'
+      ? studentCountQuery.data
+      : classProfile.totalStudents;
   const isTimetableLoading =
     (semestersQuery.isLoading || dayOrdersQuery.isLoading || periodSlotsQuery.isLoading) &&
     periodSlots.length === 0;

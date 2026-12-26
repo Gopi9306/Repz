@@ -6,6 +6,7 @@ import {
   Semester,
   Subject,
 } from '../types';
+import { assertOnlineForServerAction } from '../utils/networkGuard';
 import { storageService } from './storageService';
 import type { TimetableImportPreview } from './timetableParserService';
 
@@ -148,6 +149,9 @@ export const timetableService = {
     data: Omit<Semester, 'id' | 'classId' | 'isActive'>,
     dayOrderCodes: string[] = ['A', 'B', 'C', 'D', 'E', 'F']
   ): Promise<Semester> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('create a semester timetable');
+    }
     let semesterId = `sem-${Date.now()}`;
     const newSem: Semester = {
       id: semesterId,
@@ -254,6 +258,9 @@ export const timetableService = {
     rawFile?: File,
     replaceSemesterId?: string
   ): Promise<Semester> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('import timetable');
+    }
     if (!preview.isValid) {
       throw new Error(preview.errors[0] || 'Timetable Excel validation failed.');
     }
@@ -513,6 +520,9 @@ export const timetableService = {
    * Never deletes students, attendance history, representative accounts, or reminders.
    */
   async deleteSemester(classId: string, semesterId: string): Promise<void> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('delete timetable');
+    }
     const currentSems = await this.getSemesters(classId);
     const target = currentSems.find((s) => s.id === semesterId);
 
@@ -682,6 +692,9 @@ export const timetableService = {
     semesterId: string,
     subject: Omit<Subject, 'id' | 'semesterId'> & { id?: string }
   ): Promise<Subject> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('save subject');
+    }
     const existing = await this.getSubjects(semesterId);
     let subObj: Subject = {
       id: subject.id || `sub-${semesterId}-${Date.now()}`,
@@ -839,6 +852,7 @@ export const timetableService = {
    */
   async savePeriodSlotsBatch(semesterId: string, slots: PeriodSlot[]): Promise<void> {
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('save timetable slots');
       const payload = slots.map((s) => ({
         semester_id: semesterId,
         day_order_id: s.dayOrderId,
@@ -867,6 +881,7 @@ export const timetableService = {
    */
   async updatePeriodSlot(semesterId: string, slot: PeriodSlot): Promise<PeriodSlot> {
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('update period slot');
       const { error } = await supabase
         .from('timetable_periods')
         .upsert(
@@ -956,6 +971,7 @@ export const timetableService = {
    */
   async setDailyDayOrder(classId: string, dateStr: string, dayOrder: DayOrder, repId?: string): Promise<void> {
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('update daily day order');
       const { error } = await supabase.from('daily_day_order_logs').upsert(
         {
           class_id: classId,

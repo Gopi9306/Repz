@@ -6,6 +6,23 @@ import {
   validateStudentPhone,
 } from './studentValidation';
 
+const MAX_SPREADSHEET_BYTES = 10 * 1024 * 1024;
+const MAX_STUDENT_IMPORT_ROWS = 2000;
+const ALLOWED_SPREADSHEET_EXT = /\.(xlsx|xls|csv)$/i;
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function sanitizeSpreadsheetRow(
+  row: Record<string, unknown>
+): Record<string, unknown> {
+  const safe: Record<string, unknown> = Object.create(null);
+  for (const key of Object.keys(row)) {
+    if (!DANGEROUS_OBJECT_KEYS.has(key)) {
+      safe[key] = row[key];
+    }
+  }
+  return safe;
+}
+
 export interface ImportPreviewRow {
   rowNumber: number;
   registerNumber: string;
@@ -40,6 +57,13 @@ export async function parseStudentFile(
   file: File,
   existingRegNos: Set<string>
 ): Promise<ParseResult> {
+  if (!ALLOWED_SPREADSHEET_EXT.test(file.name)) {
+    throw new Error('Unsupported file format. Please upload an .xlsx, .xls, or .csv file.');
+  }
+  if (file.size > MAX_SPREADSHEET_BYTES) {
+    throw new Error('File is too large. Please upload a spreadsheet under 10 MB.');
+  }
+
   const data = await file.arrayBuffer();
   const workbook = XLSX.read(data, { type: 'array' });
   const sheetName = workbook.SheetNames[0];
@@ -49,13 +73,18 @@ export async function parseStudentFile(
     throw new Error('The uploaded file contains no sheets or data.');
   }
 
-  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
-    defval: '',
-    raw: false,
-  });
+  const rawRows = XLSX.utils
+    .sheet_to_json<Record<string, unknown>>(worksheet, {
+      defval: '',
+      raw: false,
+    })
+    .map(sanitizeSpreadsheetRow);
 
   if (rawRows.length === 0) {
     throw new Error('The uploaded sheet is empty.');
+  }
+  if (rawRows.length > MAX_STUDENT_IMPORT_ROWS) {
+    throw new Error(`Too many rows (${rawRows.length}). Maximum supported per upload is ${MAX_STUDENT_IMPORT_ROWS} students.`);
   }
 
   const detectedColumns = Object.keys(rawRows[0] || {});

@@ -3,6 +3,7 @@ import {
   AttendanceSessionRecord,
   AttendanceStatus,
 } from '../types';
+import { assertOnlineForServerAction } from '../utils/networkGuard';
 import {
   getRetentionCutoffDateIST,
   isWithinRetentionWindow,
@@ -19,50 +20,48 @@ export const attendanceService = {
     const cutoffDate = getRetentionCutoffDateIST(7);
 
     if (isSupabaseConfigured && supabase) {
-      try {
-        const { data: sessions, error } = await supabase
-          .from('attendance_sessions')
-          .select(`
-            id, class_id, semester_id, date, day_order_id, day_order_code,
-            period_number, time_range, subject_id, subject_code, subject_name, room,
-            total_students, present_count, absent_count,
-            marked_by_rep_id, marked_by_rep_name, marked_at, updated_at
-          `)
-          .eq('class_id', classId)
-          .gte('date', cutoffDate)
-          .order('date', { ascending: false })
-          .order('period_number', { ascending: false });
+      const { data: sessions, error } = await supabase
+        .from('attendance_sessions')
+        .select(`
+          id, class_id, semester_id, date, day_order_id, day_order_code,
+          period_number, time_range, subject_id, subject_code, subject_name, room,
+          total_students, present_count, absent_count,
+          marked_by_rep_id, marked_by_rep_name, marked_at, updated_at
+        `)
+        .eq('class_id', classId)
+        .gte('date', cutoffDate)
+        .order('date', { ascending: false })
+        .order('period_number', { ascending: false });
 
-        if (!error && sessions !== null) {
-          return sessions.map((s) => ({
-            id: s.id,
-            classId: s.class_id,
-            semesterId: s.semester_id,
-            date: s.date,
-            dayOrderId: s.day_order_id,
-            dayOrderCode: s.day_order_code,
-            periodNumber: s.period_number,
-            timeRange: s.time_range,
-            subjectId: s.subject_id,
-            subjectCode: s.subject_code,
-            subjectName: s.subject_name,
-            room: s.room,
-            totalStudents: s.total_students,
-            presentCount: s.present_count,
-            absentCount: s.absent_count,
-            markedByRepId: s.marked_by_rep_id,
-            markedByRepName: s.marked_by_rep_name,
-            markedAt: s.marked_at,
-            updatedAt: s.updated_at,
-            absentStudentIds: [],
-            presentStudentIds: [],
-            studentStatuses: {},
-            synced: true,
-          }));
-        }
-      } catch (err) {
-        console.warn('Supabase getSessionSummaries error, falling back to cache:', err);
+      if (error) {
+        throw new Error(error.message || 'Unable to load attendance summaries.');
       }
+
+      return (sessions || []).map((s) => ({
+        id: s.id,
+        classId: s.class_id,
+        semesterId: s.semester_id,
+        date: s.date,
+        dayOrderId: s.day_order_id,
+        dayOrderCode: s.day_order_code,
+        periodNumber: s.period_number,
+        timeRange: s.time_range,
+        subjectId: s.subject_id,
+        subjectCode: s.subject_code,
+        subjectName: s.subject_name,
+        room: s.room,
+        totalStudents: s.total_students,
+        presentCount: s.present_count,
+        absentCount: s.absent_count,
+        markedByRepId: s.marked_by_rep_id,
+        markedByRepName: s.marked_by_rep_name,
+        markedAt: s.marked_at,
+        updatedAt: s.updated_at,
+        absentStudentIds: [],
+        presentStudentIds: [],
+        studentStatuses: {},
+        synced: true,
+      }));
     }
 
     const cached = localStorage.getItem(`${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`);
@@ -85,78 +84,65 @@ export const attendanceService = {
     const cutoffDate = getRetentionCutoffDateIST(7);
 
     if (isSupabaseConfigured && supabase) {
-      try {
-        const { data: sessions, error } = await supabase
-          .from('attendance_sessions')
-          .select(`
-            id, class_id, semester_id, date, day_order_id, day_order_code,
-            period_number, time_range, subject_id, subject_code, subject_name, room,
-            total_students, present_count, absent_count,
-            marked_by_rep_id, marked_by_rep_name, marked_at, updated_at,
-            entries:attendance_entries (student_id, status)
-          `)
-          .eq('class_id', classId)
-          .gte('date', cutoffDate)
-          .order('date', { ascending: false })
-          .order('period_number', { ascending: false });
+      const { data: sessions, error } = await supabase
+        .from('attendance_sessions')
+        .select(`
+          id, class_id, semester_id, date, day_order_id, day_order_code,
+          period_number, time_range, subject_id, subject_code, subject_name, room,
+          total_students, present_count, absent_count,
+          marked_by_rep_id, marked_by_rep_name, marked_at, updated_at,
+          entries:attendance_entries (student_id, status)
+        `)
+        .eq('class_id', classId)
+        .gte('date', cutoffDate)
+        .order('date', { ascending: false })
+        .order('period_number', { ascending: false });
 
-        if (!error && sessions !== null) {
-          const mapped = sessions.map((s) => {
-            const studentStatuses: Record<string, AttendanceStatus> = {};
-            const absentIds: string[] = [];
-            const presentIds: string[] = [];
-
-            const entries = (s.entries as Array<{ student_id: string; status: AttendanceStatus }>) || [];
-            entries.forEach((e) => {
-              studentStatuses[e.student_id] = e.status;
-              if (e.status === 'absent') {
-                absentIds.push(e.student_id);
-              } else {
-                presentIds.push(e.student_id);
-              }
-            });
-
-            return {
-              id: s.id,
-              classId: s.class_id,
-              semesterId: s.semester_id,
-              date: s.date,
-              dayOrderId: s.day_order_id,
-              dayOrderCode: s.day_order_code,
-              periodNumber: s.period_number,
-              timeRange: s.time_range,
-              subjectId: s.subject_id,
-              subjectCode: s.subject_code,
-              subjectName: s.subject_name,
-              room: s.room,
-              totalStudents: s.total_students,
-              presentCount: s.present_count,
-              absentCount: s.absent_count,
-              markedByRepId: s.marked_by_rep_id,
-              markedByRepName: s.marked_by_rep_name,
-              markedAt: s.marked_at,
-              updatedAt: s.updated_at,
-              absentStudentIds: absentIds,
-              presentStudentIds: presentIds,
-              studentStatuses,
-              synced: true,
-            };
-          });
-
-          // Sync local storage cache with database records
-          localStorage.setItem(
-            `${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`,
-            JSON.stringify(mapped)
-          );
-          return mapped;
-        }
-
-        if (error) {
-          console.warn('Supabase getAllSessions query error:', error);
-        }
-      } catch (err) {
-        console.warn('Supabase getAllSessions network error, loading local cache:', err);
+      if (error) {
+        throw new Error(error.message || 'Unable to load attendance sessions.');
       }
+
+      return (sessions || []).map((s) => {
+        const studentStatuses: Record<string, AttendanceStatus> = {};
+        const absentIds: string[] = [];
+        const presentIds: string[] = [];
+
+        const entries = (s.entries as Array<{ student_id: string; status: AttendanceStatus }>) || [];
+        entries.forEach((e) => {
+          studentStatuses[e.student_id] = e.status;
+          if (e.status === 'absent') {
+            absentIds.push(e.student_id);
+          } else {
+            presentIds.push(e.student_id);
+          }
+        });
+
+        return {
+          id: s.id,
+          classId: s.class_id,
+          semesterId: s.semester_id,
+          date: s.date,
+          dayOrderId: s.day_order_id,
+          dayOrderCode: s.day_order_code,
+          periodNumber: s.period_number,
+          timeRange: s.time_range,
+          subjectId: s.subject_id,
+          subjectCode: s.subject_code,
+          subjectName: s.subject_name,
+          room: s.room,
+          totalStudents: s.total_students,
+          presentCount: s.present_count,
+          absentCount: s.absent_count,
+          markedByRepId: s.marked_by_rep_id,
+          markedByRepName: s.marked_by_rep_name,
+          markedAt: s.marked_at,
+          updatedAt: s.updated_at,
+          absentStudentIds: absentIds,
+          presentStudentIds: presentIds,
+          studentStatuses,
+          synced: true,
+        };
+      });
     }
 
     // LocalStorage fallback for offline / unconfigured environments
@@ -198,59 +184,58 @@ export const attendanceService = {
     periodNumber: number
   ): Promise<AttendanceSessionRecord | null> {
     if (isSupabaseConfigured && supabase) {
-      try {
-        const { data: session, error } = await supabase
-          .from('attendance_sessions')
-          .select(`
-            *,
-            entries:attendance_entries (student_id, status)
-          `)
-          .eq('class_id', classId)
-          .eq('date', dateStr)
-          .eq('period_number', periodNumber)
-          .maybeSingle();
+      const { data: session, error } = await supabase
+        .from('attendance_sessions')
+        .select(`
+          *,
+          entries:attendance_entries (student_id, status)
+        `)
+        .eq('class_id', classId)
+        .eq('date', dateStr)
+        .eq('period_number', periodNumber)
+        .maybeSingle();
 
-        if (!error && session) {
-          const studentStatuses: Record<string, AttendanceStatus> = {};
-          const absentIds: string[] = [];
-          const presentIds: string[] = [];
-
-          const entries = (session.entries as Array<{ student_id: string; status: AttendanceStatus }>) || [];
-          entries.forEach((e) => {
-            studentStatuses[e.student_id] = e.status;
-            if (e.status === 'absent') absentIds.push(e.student_id);
-            else presentIds.push(e.student_id);
-          });
-
-          return {
-            id: session.id,
-            classId: session.class_id,
-            semesterId: session.semester_id,
-            date: session.date,
-            dayOrderId: session.day_order_id,
-            dayOrderCode: session.day_order_code,
-            periodNumber: session.period_number,
-            timeRange: session.time_range,
-            subjectId: session.subject_id,
-            subjectCode: session.subject_code,
-            subjectName: session.subject_name,
-            room: session.room,
-            totalStudents: session.total_students,
-            presentCount: session.present_count,
-            absentCount: session.absent_count,
-            markedByRepId: session.marked_by_rep_id,
-            markedByRepName: session.marked_by_rep_name,
-            markedAt: session.marked_at,
-            updatedAt: session.updated_at,
-            absentStudentIds: absentIds,
-            presentStudentIds: presentIds,
-            studentStatuses,
-            synced: true,
-          };
-        }
-      } catch (err) {
-        console.warn('Error fetching single session from Supabase:', err);
+      if (error) {
+        throw new Error(error.message || 'Unable to load attendance session.');
       }
+      if (!session) return null;
+
+      const studentStatuses: Record<string, AttendanceStatus> = {};
+      const absentIds: string[] = [];
+      const presentIds: string[] = [];
+
+      const entries = (session.entries as Array<{ student_id: string; status: AttendanceStatus }>) || [];
+      entries.forEach((e) => {
+        studentStatuses[e.student_id] = e.status;
+        if (e.status === 'absent') absentIds.push(e.student_id);
+        else presentIds.push(e.student_id);
+      });
+
+      return {
+        id: session.id,
+        classId: session.class_id,
+        semesterId: session.semester_id,
+        date: session.date,
+        dayOrderId: session.day_order_id,
+        dayOrderCode: session.day_order_code,
+        periodNumber: session.period_number,
+        timeRange: session.time_range,
+        subjectId: session.subject_id,
+        subjectCode: session.subject_code,
+        subjectName: session.subject_name,
+        room: session.room,
+        totalStudents: session.total_students,
+        presentCount: session.present_count,
+        absentCount: session.absent_count,
+        markedByRepId: session.marked_by_rep_id,
+        markedByRepName: session.marked_by_rep_name,
+        markedAt: session.marked_at,
+        updatedAt: session.updated_at,
+        absentStudentIds: absentIds,
+        presentStudentIds: presentIds,
+        studentStatuses,
+        synced: true,
+      };
     }
 
     const all = await this.getAllSessions(classId);
@@ -262,63 +247,61 @@ export const attendanceService = {
    */
   async getSessionsForDate(classId: string, dateStr: string): Promise<AttendanceSessionRecord[]> {
     if (isSupabaseConfigured && supabase) {
-      try {
-        const { data: sessions, error } = await supabase
-          .from('attendance_sessions')
-          .select(`
-            id, class_id, semester_id, date, day_order_id, day_order_code,
-            period_number, time_range, subject_id, subject_code, subject_name, room,
-            total_students, present_count, absent_count,
-            marked_by_rep_id, marked_by_rep_name, marked_at, updated_at,
-            entries:attendance_entries (student_id, status)
-          `)
-          .eq('class_id', classId)
-          .eq('date', dateStr)
-          .order('period_number', { ascending: true });
+      const { data: sessions, error } = await supabase
+        .from('attendance_sessions')
+        .select(`
+          id, class_id, semester_id, date, day_order_id, day_order_code,
+          period_number, time_range, subject_id, subject_code, subject_name, room,
+          total_students, present_count, absent_count,
+          marked_by_rep_id, marked_by_rep_name, marked_at, updated_at,
+          entries:attendance_entries (student_id, status)
+        `)
+        .eq('class_id', classId)
+        .eq('date', dateStr)
+        .order('period_number', { ascending: true });
 
-        if (!error && sessions !== null) {
-          return sessions.map((session) => {
-            const studentStatuses: Record<string, AttendanceStatus> = {};
-            const absentIds: string[] = [];
-            const presentIds: string[] = [];
-
-            const entries = (session.entries as Array<{ student_id: string; status: AttendanceStatus }>) || [];
-            entries.forEach((e) => {
-              studentStatuses[e.student_id] = e.status;
-              if (e.status === 'absent') absentIds.push(e.student_id);
-              else presentIds.push(e.student_id);
-            });
-
-            return {
-              id: session.id,
-              classId: session.class_id,
-              semesterId: session.semester_id,
-              date: session.date,
-              dayOrderId: session.day_order_id,
-              dayOrderCode: session.day_order_code,
-              periodNumber: session.period_number,
-              timeRange: session.time_range,
-              subjectId: session.subject_id,
-              subjectCode: session.subject_code,
-              subjectName: session.subject_name,
-              room: session.room,
-              totalStudents: session.total_students,
-              presentCount: session.present_count,
-              absentCount: session.absent_count,
-              markedByRepId: session.marked_by_rep_id,
-              markedByRepName: session.marked_by_rep_name,
-              markedAt: session.marked_at,
-              updatedAt: session.updated_at,
-              absentStudentIds: absentIds,
-              presentStudentIds: presentIds,
-              studentStatuses,
-              synced: true,
-            };
-          });
-        }
-      } catch (err) {
-        console.warn('Error fetching date sessions from Supabase:', err);
+      if (error) {
+        throw new Error(error.message || 'Unable to load attendance sessions for date.');
       }
+
+      return (sessions || []).map((session) => {
+        const studentStatuses: Record<string, AttendanceStatus> = {};
+        const absentIds: string[] = [];
+        const presentIds: string[] = [];
+
+        const entries = (session.entries as Array<{ student_id: string; status: AttendanceStatus }>) || [];
+        entries.forEach((e) => {
+          studentStatuses[e.student_id] = e.status;
+          if (e.status === 'absent') absentIds.push(e.student_id);
+          else presentIds.push(e.student_id);
+        });
+
+        return {
+          id: session.id,
+          classId: session.class_id,
+          semesterId: session.semester_id,
+          date: session.date,
+          dayOrderId: session.day_order_id,
+          dayOrderCode: session.day_order_code,
+          periodNumber: session.period_number,
+          timeRange: session.time_range,
+          subjectId: session.subject_id,
+          subjectCode: session.subject_code,
+          subjectName: session.subject_name,
+          room: session.room,
+          totalStudents: session.total_students,
+          presentCount: session.present_count,
+          absentCount: session.absent_count,
+          markedByRepId: session.marked_by_rep_id,
+          markedByRepName: session.marked_by_rep_name,
+          markedAt: session.marked_at,
+          updatedAt: session.updated_at,
+          absentStudentIds: absentIds,
+          presentStudentIds: presentIds,
+          studentStatuses,
+          synced: true,
+        };
+      });
     }
 
     const all = await this.getAllSessions(classId);
@@ -367,6 +350,7 @@ export const attendanceService = {
 
     // Save permanently to Supabase with single-row duplicate check
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('save attendance');
       if (!isEditing) {
         const { data: existingRow } = await supabase
           .from('attendance_sessions')
@@ -484,25 +468,27 @@ export const attendanceService = {
       synced: true,
     };
 
-    // Update local cache without blocking on extra network roundtrip
-    try {
-      const cached = localStorage.getItem(`${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`);
-      const existingCache: AttendanceSessionRecord[] = cached ? JSON.parse(cached) : [];
-      const targetIdx = existingCache.findIndex(
-        (s) =>
-          s.id === newRecord.id ||
-          (s.date === newRecord.date && s.periodNumber === newRecord.periodNumber)
-      );
-      const updatedSessions =
-        targetIdx !== -1
-          ? existingCache.map((s, idx) => (idx === targetIdx ? newRecord : s))
-          : [newRecord, ...existingCache];
-      localStorage.setItem(
-        `${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`,
-        JSON.stringify(updatedSessions)
-      );
-    } catch {
-      // ignore local cache write error
+    // Only persist to localStorage in unconfigured offline dev preview mode
+    if (!isSupabaseConfigured) {
+      try {
+        const cached = localStorage.getItem(`${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`);
+        const existingCache: AttendanceSessionRecord[] = cached ? JSON.parse(cached) : [];
+        const targetIdx = existingCache.findIndex(
+          (s) =>
+            s.id === newRecord.id ||
+            (s.date === newRecord.date && s.periodNumber === newRecord.periodNumber)
+        );
+        const updatedSessions =
+          targetIdx !== -1
+            ? existingCache.map((s, idx) => (idx === targetIdx ? newRecord : s))
+            : [newRecord, ...existingCache];
+        localStorage.setItem(
+          `${ATTENDANCE_SESSIONS_STORAGE_KEY}${classId}`,
+          JSON.stringify(updatedSessions)
+        );
+      } catch {
+        // ignore local cache write error
+      }
     }
 
     return newRecord;

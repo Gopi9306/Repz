@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { AdminProfile, ClassProfile, Representative, RepSlot } from '../types';
+import { assertOnlineForServerAction } from '../utils/networkGuard';
 import {
   clearAllPersistedAuthStorage,
   getServerAdjustedNowMs,
@@ -22,6 +23,26 @@ export interface RepAuthResult {
   error?: string;
 }
 
+function isSafeQueryIdentifier(value: string): boolean {
+  return value.length > 0 && value.length <= 254 && !/[,()\\]/.test(value);
+}
+const EMAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+const repEmailCache = new Map<string, { email: string; cachedAt: number }>();
+const adminEmailCache = new Map<string, { email: string; cachedAt: number }>();
+
+function getCachedResolvedEmail(
+  cache: Map<string, { email: string; cachedAt: number }>,
+  key: string
+): string | null {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.cachedAt > EMAIL_CACHE_TTL_MS) {
+    cache.delete(key);
+    return null;
+  }
+  return hit.email;
+}
+
 /**
  * Resolves a representative's registered account email from their unique username.
  */
@@ -37,6 +58,11 @@ export async function resolveEmailFromUsername(username: string): Promise<string
     return cleanUsername;
   }
 
+  const cached = getCachedResolvedEmail(repEmailCache, cleanUsername);
+  if (cached) {
+    return cached;
+  }
+
   try {
     // 1. Try secure RPC function if available
     const { data: rpcEmail, error: rpcError } = await supabase.rpc(
@@ -45,18 +71,34 @@ export async function resolveEmailFromUsername(username: string): Promise<string
     );
 
     if (!rpcError && rpcEmail) {
-      return rpcEmail as string;
+      const email = rpcEmail as string;
+      repEmailCache.set(cleanUsername, { email, cachedAt: Date.now() });
+      return email;
     }
 
-    // 2. Fallback to direct query on public.representatives
-    const { data: rep, error: repError } = await supabase
-      .from('representatives')
-      .select('email')
-      .or(`username.ilike.${cleanUsername},email.ilike.${cleanUsername}`)
-      .maybeSingle();
+    // 2. Fallback to parameterized queries on public.representatives
+    if (isSafeQueryIdentifier(cleanUsername)) {
+      const { data: repByUsername, error: userErr } = await supabase
+        .from('representatives')
+        .select('email')
+        .ilike('username', cleanUsername)
+        .maybeSingle();
 
-    if (!repError && rep?.email) {
-      return rep.email;
+      if (!userErr && repByUsername?.email) {
+        repEmailCache.set(cleanUsername, { email: repByUsername.email, cachedAt: Date.now() });
+        return repByUsername.email;
+      }
+
+      const { data: repByEmail, error: emailErr } = await supabase
+        .from('representatives')
+        .select('email')
+        .ilike('email', cleanUsername)
+        .maybeSingle();
+
+      if (!emailErr && repByEmail?.email) {
+        repEmailCache.set(cleanUsername, { email: repByEmail.email, cachedAt: Date.now() });
+        return repByEmail.email;
+      }
     }
   } catch (err) {
     console.warn('Username resolution error:', err);
@@ -101,6 +143,7 @@ export async function signInWithUsername(username: string, password: string) {
   });
 
   if (error) {
+    repEmailCache.delete(cleanUsername.toLowerCase());
     // Return sanitized credential error message
     throw new Error('Invalid username or password. Please verify your representative credentials.');
   }
@@ -140,16 +183,26 @@ export async function requestPasswordReset(usernameOrEmail: string): Promise<{ s
   }
 
   // 2. If not found via RPC, check if input is directly an authorized email or username
-  if (!targetEmail) {
+  if (!targetEmail && isSafeQueryIdentifier(cleanInput)) {
     const { data: rep } = await supabase
       .from('representatives')
       .select('email')
-      .or(`username.ilike.${cleanInput},email.ilike.${cleanInput}`)
+      .ilike('username', cleanInput)
       .maybeSingle();
 
-    if (rep?.email) {
-      targetEmail = rep.email;
-      const [u, d] = rep.email.split('@');
+    const matchedEmail =
+      rep?.email ||
+      (
+        await supabase
+          .from('representatives')
+          .select('email')
+          .ilike('email', cleanInput)
+          .maybeSingle()
+      ).data?.email;
+
+    if (matchedEmail) {
+      targetEmail = matchedEmail;
+      const [u, d] = matchedEmail.split('@');
       maskedEmail = `${u.slice(0, 2)}***@${d}`;
     }
   }
@@ -199,6 +252,7 @@ export async function changeRepresentativePassword(newPassword: string): Promise
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase is not configured. Password updates require a connected backend.');
   }
+  assertOnlineForServerAction('update your password');
 
   const {
     data: { user },
@@ -210,17 +264,21 @@ export async function changeRepresentativePassword(newPassword: string): Promise
   }
 
   // Verify the authenticated Supabase user is an authorized representative (RLS enforced)
-  const filter = user.email
-    ? `auth_user_id.eq.${user.id},email.ilike.${user.email}`
-    : `auth_user_id.eq.${user.id}`;
-
-  const { data: repRow, error: repError } = await supabase
+  let repLookup = await supabase
     .from('representatives')
     .select('id')
-    .or(filter)
+    .eq('auth_user_id', user.id)
     .maybeSingle();
 
-  if (repError || !repRow) {
+  if (!repLookup.error && !repLookup.data && user.email) {
+    repLookup = await supabase
+      .from('representatives')
+      .select('id')
+      .ilike('email', user.email)
+      .maybeSingle();
+  }
+
+  if (repLookup.error || !repLookup.data) {
     throw new Error('Unauthorized: Only an authorized representative can change their own password.');
   }
 
@@ -362,9 +420,7 @@ export async function fetchRepresentativeClassData(
 
   try {
     // Single-roundtrip nested query: Representative -> Class Assignment -> Class -> Class Reps
-    const { data: repData, error: repError } = await supabase
-      .from('representatives')
-      .select(`
+    const selectClause = `
         id, username, full_name, roll_number, email, phone, avatar_url, auth_user_id,
         assignments:class_representatives (
           slot,
@@ -378,9 +434,25 @@ export async function fetchRepresentativeClassData(
             )
           )
         )
-      `)
-      .or(`email.ilike.${userEmail}${authUserId ? `,auth_user_id.eq.${authUserId}` : ''}`)
-      .maybeSingle();
+      `;
+
+    let repQuery = authUserId
+      ? await supabase
+          .from('representatives')
+          .select(selectClause)
+          .eq('auth_user_id', authUserId)
+          .maybeSingle()
+      : { data: null, error: null };
+
+    if (!repQuery.data && !repQuery.error) {
+      repQuery = await supabase
+        .from('representatives')
+        .select(selectClause)
+        .ilike('email', userEmail)
+        .maybeSingle();
+    }
+
+    const { data: repData, error: repError } = repQuery;
 
     if (repError || !repData) {
       console.warn('Representative lookup failed:', { userEmail, authUserId, repError });
@@ -554,23 +626,44 @@ export async function resolveAdminEmailFromUsername(username: string): Promise<s
     return cleanUsername;
   }
 
+  const cached = getCachedResolvedEmail(adminEmailCache, cleanUsername);
+  if (cached) {
+    return cached;
+  }
+
   try {
     const { data: rpcEmail, error: rpcError } = await supabase.rpc(
       'get_admin_email_by_username',
       { p_username: cleanUsername }
     );
     if (!rpcError && rpcEmail) {
-      return rpcEmail as string;
+      const email = rpcEmail as string;
+      adminEmailCache.set(cleanUsername, { email, cachedAt: Date.now() });
+      return email;
     }
 
-    const { data: adminRow, error: adminErr } = await supabase
-      .from('admins')
-      .select('email')
-      .or(`username.ilike.${cleanUsername},email.ilike.${cleanUsername}`)
-      .maybeSingle();
+    if (isSafeQueryIdentifier(cleanUsername)) {
+      const { data: adminByUser, error: userErr } = await supabase
+        .from('admins')
+        .select('email')
+        .ilike('username', cleanUsername)
+        .maybeSingle();
 
-    if (!adminErr && adminRow?.email) {
-      return adminRow.email;
+      if (!userErr && adminByUser?.email) {
+        adminEmailCache.set(cleanUsername, { email: adminByUser.email, cachedAt: Date.now() });
+        return adminByUser.email;
+      }
+
+      const { data: adminByEmail, error: emailErr } = await supabase
+        .from('admins')
+        .select('email')
+        .ilike('email', cleanUsername)
+        .maybeSingle();
+
+      if (!emailErr && adminByEmail?.email) {
+        adminEmailCache.set(cleanUsername, { email: adminByEmail.email, cachedAt: Date.now() });
+        return adminByEmail.email;
+      }
     }
   } catch (err) {
     console.warn('Admin username resolution error:', err);
@@ -606,6 +699,7 @@ export async function signInAdminWithUsername(username: string, password: string
   });
 
   if (error) {
+    adminEmailCache.delete(cleanUsername.toLowerCase());
     if (/email\s*not\s*confirmed/i.test(error.message)) {
       throw new Error(
         'Admin email is not confirmed in Supabase Auth. Confirm the user in Authentication → Users.'
@@ -633,11 +727,23 @@ export async function fetchAdminProfile(
   }
 
   try {
-    const { data: adminData, error: adminError } = await supabase
-      .from('admins')
-      .select('id, username, full_name, email, auth_user_id')
-      .or(`email.ilike.${userEmail}${authUserId ? `,auth_user_id.eq.${authUserId}` : ''}`)
-      .maybeSingle();
+    let adminQuery = authUserId
+      ? await supabase
+          .from('admins')
+          .select('id, username, full_name, email, auth_user_id')
+          .eq('auth_user_id', authUserId)
+          .maybeSingle()
+      : { data: null, error: null };
+
+    if (!adminQuery.data && !adminQuery.error) {
+      adminQuery = await supabase
+        .from('admins')
+        .select('id, username, full_name, email, auth_user_id')
+        .ilike('email', userEmail)
+        .maybeSingle();
+    }
+
+    const { data: adminData, error: adminError } = adminQuery;
 
     if (adminError || !adminData) {
       return {

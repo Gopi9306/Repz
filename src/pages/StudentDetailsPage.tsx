@@ -145,6 +145,7 @@ export const StudentDetailsPage: React.FC = () => {
   const loadData = async () => {
     await refetchStudents();
     qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
+    qc.invalidateQueries({ queryKey: repzKeys.studentCount(classId) });
   };
 
   // Derive uploaded Excel import batches directly from existing student records
@@ -281,6 +282,7 @@ export const StudentDetailsPage: React.FC = () => {
 
       qc.setQueryData<Student[]>(repzKeys.students(classId), (prev = []) => [added, ...prev]);
       qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
+      qc.invalidateQueries({ queryKey: repzKeys.studentCount(classId) });
       setAddModalOpen(false);
       setNewStudentData(EMPTY_FORM_STATE);
       showToast(`Student "${added.name}" added successfully.`);
@@ -346,6 +348,7 @@ export const StudentDetailsPage: React.FC = () => {
         prev.map((s) => (s.id === updated.id ? updated : s))
       );
       qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
+      qc.invalidateQueries({ queryKey: repzKeys.studentCount(classId) });
       setEditStudent(null);
       showToast(`Updated details for "${updated.name}".`);
     } catch (err: unknown) {
@@ -364,6 +367,7 @@ export const StudentDetailsPage: React.FC = () => {
         prev.filter((s) => s.id !== deleteConfirmStudent.id)
       );
       qc.invalidateQueries({ queryKey: repzKeys.studentRegisterList(classId) });
+      qc.invalidateQueries({ queryKey: repzKeys.studentCount(classId) });
       showToast(`Deleted student record for "${deleteConfirmStudent.name}".`);
     } catch (err) {
       console.error(err);

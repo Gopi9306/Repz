@@ -6,6 +6,7 @@ import {
   CalendarOverride,
   ResolvedCalendarDateStatus,
 } from '../types';
+import { assertOnlineForServerAction } from '../utils/networkGuard';
 import { storageService } from './storageService';
 
 const STORAGE_PREFIX = 'repz_calendar_';
@@ -293,6 +294,9 @@ export const calendarService = {
     repName: string,
     rawFile?: File
   ): Promise<AcademicCalendar> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('save draft calendar');
+    }
     const existingCalendars = await this.getCalendarsForClass(classId, academicYearId);
     let nextVersion = 1;
     if (isSupabaseConfigured && supabase) {
@@ -449,6 +453,9 @@ export const calendarService = {
     calendarId: string,
     entries: CalendarDateEntry[]
   ): Promise<void> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('update calendar entries');
+    }
     const workingDays = entries.filter((e) => !e.isHoliday).length;
     const holidays = entries.filter((e) => e.isHoliday).length;
     const uncertainCount = entries.filter((e) => e.isUncertain).length;
@@ -516,6 +523,9 @@ export const calendarService = {
    * Enforces single active calendar per academic year per class.
    */
   async activateCalendar(classId: string, calendarId: string): Promise<void> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('activate academic calendar');
+    }
     const list = await this.getCalendarsForClass(classId);
     const target = list.find((c) => c.id === calendarId);
     if (!target) throw new Error('Calendar not found.');
@@ -575,6 +585,9 @@ export const calendarService = {
    * Never deletes students, attendance history, representative accounts, or reminders.
    */
   async deleteCalendar(classId: string, calendarId: string): Promise<void> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('delete academic calendar');
+    }
     const list = await this.getCalendarsForClass(classId);
     const target = list.find((c) => c.id === calendarId);
 
@@ -645,6 +658,9 @@ export const calendarService = {
     classId: string,
     overrideData: Omit<CalendarOverride, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<CalendarOverride> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('save date override');
+    }
     const existing = await this.getOverrides(classId);
     const now = new Date().toISOString();
     const existingIdx = existing.findIndex((o) => o.date === overrideData.date);
@@ -705,6 +721,9 @@ export const calendarService = {
     classId: string,
     dateStr: string
   ): Promise<{ deletedOverrideCount: number; deletedSessionsCount: number; deletedDate: string }> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('delete date override');
+    }
     let deletedOverrideCount = 0;
     let deletedSessionsCount = 0;
 

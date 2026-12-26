@@ -7,6 +7,8 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { RepzLogo } from './components/ui/RepzLogo';
 import { isPersistedSessionExpiredNow } from './utils/sessionWindow';
 import { ThemeProvider } from './context/ThemeContext';
+import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
+import { PwaStatusBar } from './components/ui/PwaStatusBar';
 import { AppShell } from './components/layout/AppShell';
 import { AttendancePage } from './pages/AttendancePage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -145,10 +147,12 @@ const PublicLoginRoute: React.FC = () => {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <AuthProvider>
-          <BrowserRouter>
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <AuthProvider>
+            <PwaStatusBar />
+            <BrowserRouter>
             <Routes>
               <Route path="/login" element={<PublicLoginRoute />} />
               <Route
@@ -233,6 +237,7 @@ export function App() {
         </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>
+    </AppErrorBoundary>
   );
 }
 

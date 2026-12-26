@@ -38,20 +38,21 @@ export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
       }}
       title="Confirm Logout"
       maxWidthClass="max-w-sm"
+      centeredOnMobile
     >
       <div className="space-y-4">
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           Are you sure you want to log out?
         </p>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end sm:gap-2.5 dark:border-slate-800">
+        <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-4 sm:flex sm:flex-row sm:justify-end dark:border-slate-800">
           <Button
             type="button"
             variant="outline"
             size="md"
             onClick={onCancel}
             disabled={isLoggingOut}
-            className="h-10 w-full text-xs sm:w-auto"
+            className="h-10 w-full px-3 text-xs whitespace-nowrap sm:w-auto sm:px-4"
           >
             Cancel
           </Button>
@@ -62,7 +63,7 @@ export const LogoutConfirmModal: React.FC<LogoutConfirmModalProps> = ({
             onClick={handleConfirm}
             disabled={isLoggingOut}
             leftIcon={<LogOut className="h-3.5 w-3.5" />}
-            className="h-10 w-full text-xs sm:w-auto"
+            className="h-10 w-full px-3 text-xs whitespace-nowrap sm:w-auto sm:px-4"
           >
             {isLoggingOut ? 'Logging out...' : 'Logout'}
           </Button>

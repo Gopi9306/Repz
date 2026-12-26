@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { PeriodAllocation, Subject } from '../types';
+import { sanitizeSpreadsheetRow } from '../utils/excelUtils';
 import { getDefaultPeriodTiming, TIMETABLE_PERIOD_COUNT } from './timetableService';
 import {
   COURSE_MASTER_COLUMNS,
@@ -201,6 +202,12 @@ function formatFacultyAssignment(a: PeriodAllocation): string {
  * Sheets: Timetable, Course Master, Faculty Master, Instructions.
  */
 export async function parseTimetableExcelFile(file: File): Promise<TimetableImportPreview> {
+  if (!/\.(xlsx|xls)$/i.test(file.name)) {
+    throw new Error('Unsupported timetable file type. Please upload an .xlsx or .xls workbook.');
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Timetable workbook exceeds the 10 MB limit.');
+  }
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
 
@@ -298,7 +305,10 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
   // 1. Parse Course Master
   const courseMaster: CourseMasterRecord[] = [];
   const courseByCode = new Map<string, CourseMasterRecord>();
-  const cmRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(cmSheet, { defval: '' });
+  const cmRows = XLSX.utils
+    .sheet_to_json<Record<string, unknown>>(cmSheet, { defval: '' })
+    .slice(0, 1000)
+    .map(sanitizeSpreadsheetRow);
 
   cmRows.forEach((row, idx) => {
     const abbr = String(row['Course Abbreviation'] || '').trim();
@@ -334,7 +344,10 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
   // 2. Parse Faculty Master
   const facultyMaster: FacultyMasterRecord[] = [];
   const facultyByInitial = new Map<string, string>();
-  const fmRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(fmSheet, { defval: '' });
+  const fmRows = XLSX.utils
+    .sheet_to_json<Record<string, unknown>>(fmSheet, { defval: '' })
+    .slice(0, 1000)
+    .map(sanitizeSpreadsheetRow);
 
   fmRows.forEach((row, idx) => {
     const initial = String(row['Faculty Initial'] || '').trim().toUpperCase();
@@ -355,7 +368,10 @@ export async function parseTimetableExcelFile(file: File): Promise<TimetableImpo
   });
 
   // 3. Parse Timetable sheet
-  const ttRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ttSheet, { defval: '' });
+  const ttRows = XLSX.utils
+    .sheet_to_json<Record<string, unknown>>(ttSheet, { defval: '' })
+    .slice(0, 2000)
+    .map(sanitizeSpreadsheetRow);
   if (ttRows.length === 0) {
     errors.push(`The "${TIMETABLE_SHEET_NAMES.timetable}" sheet has no timetable rows.`);
   }

@@ -162,6 +162,9 @@ export const calendarParserService = {
     file: File,
     onProgress?: (percent: number, status: string) => void
   ): Promise<CalendarExtractionResult> {
+    if (file.size > 25 * 1024 * 1024) {
+      throw new Error('Calendar file exceeds the 25 MB limit.');
+    }
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
 
     if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') {
@@ -203,7 +206,9 @@ export const calendarParserService = {
     // Loop through all sheets in workbook
     for (const sheetName of workbook.SheetNames) {
       const sheet = workbook.Sheets[sheetName];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { header: 1, raw: false });
+      const rows = XLSX.utils
+        .sheet_to_json<Record<string, unknown>>(sheet, { header: 1, raw: false })
+        .slice(0, 2000);
 
       if (!rows || rows.length === 0) continue;
 

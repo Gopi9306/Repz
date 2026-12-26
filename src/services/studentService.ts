@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { CustomColumn, Student } from '../types';
+import { assertOnlineForServerAction } from '../utils/networkGuard';
 import {
   normalizeHostelOrDayScholar,
   validateStudentEmail,
@@ -105,28 +106,54 @@ export const studentService = {
   },
 
   /**
+   * Lightweight HEAD count query for Dashboard summary (avoids transferring full student rows or attendance entries).
+   */
+  async getStudentCount(classId: string): Promise<number> {
+    if (isSupabaseConfigured && supabase) {
+      const { count, error } = await supabase
+        .from('students')
+        .select('id', { count: 'exact', head: true })
+        .eq('class_id', classId);
+
+      if (error) {
+        throw new Error(error.message || 'Unable to load student count.');
+      }
+      return count ?? 0;
+    }
+
+    const saved = localStorage.getItem(LOCAL_STORAGE_STUDENTS_KEY + classId);
+    if (saved) {
+      try {
+        const parsed: Student[] = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed.length : 0;
+      } catch {
+        // ignore
+      }
+    }
+    return 0;
+  },
+
+  /**
    * Lightweight fetch returning only student IDs and register numbers for fast Attendance Grid rendering.
    */
   async getStudentRegisterList(
     classId: string
   ): Promise<Array<{ id: string; registerNumber: string }>> {
     if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('students')
-          .select('id, register_number')
-          .eq('class_id', classId)
-          .order('register_number', { ascending: true });
+      const { data, error } = await supabase
+        .from('students')
+        .select('id, register_number')
+        .eq('class_id', classId)
+        .order('register_number', { ascending: true });
 
-        if (!error && data !== null) {
-          return data.map((d) => ({
-            id: d.id,
-            registerNumber: d.register_number,
-          }));
-        }
-      } catch (err) {
-        console.warn('Error fetching student register list, checking cache:', err);
+      if (error) {
+        throw new Error(error.message || 'Unable to load student register numbers.');
       }
+
+      return (data || []).map((d) => ({
+        id: d.id,
+        registerNumber: d.register_number,
+      }));
     }
 
     const saved = localStorage.getItem(LOCAL_STORAGE_STUDENTS_KEY + classId);
@@ -146,79 +173,71 @@ export const studentService = {
    */
   async getStudents(classId: string): Promise<Student[]> {
     if (isSupabaseConfigured && supabase) {
-      try {
-        const [primaryQuery, entriesQuery] = await Promise.all([
-          supabase
-            .from('students')
-            .select(
-              'id, class_id, register_number, name, roll_number, email, phone, umis, emis, hostel_or_day_scholar, extra_data'
-            )
-            .eq('class_id', classId)
-            .order('register_number', { ascending: true }),
-          supabase
-            .from('attendance_sessions')
-            .select(`
-              date,
-              period_number,
-              entries:attendance_entries (student_id, status)
-            `)
-            .eq('class_id', classId)
-            .order('date', { ascending: false })
-            .order('period_number', { ascending: false }),
-        ]);
+      const [primaryQuery, entriesQuery] = await Promise.all([
+        supabase
+          .from('students')
+          .select(
+            'id, class_id, register_number, name, roll_number, email, phone, umis, emis, hostel_or_day_scholar, extra_data'
+          )
+          .eq('class_id', classId)
+          .order('register_number', { ascending: true }),
+        supabase
+          .from('attendance_sessions')
+          .select(`
+            date,
+            period_number,
+            entries:attendance_entries (student_id, status)
+          `)
+          .eq('class_id', classId)
+          .order('date', { ascending: false })
+          .order('period_number', { ascending: false }),
+      ]);
 
-        let studentRows = primaryQuery.data as Array<Parameters<typeof mapStudentRow>[0]> | null;
-        let queryError = primaryQuery.error;
+      let studentRows = primaryQuery.data as Array<Parameters<typeof mapStudentRow>[0]> | null;
+      let queryError = primaryQuery.error;
 
-        if (queryError && isMissingStudentColumnError(queryError)) {
-          const fallbackQuery = await supabase
-            .from('students')
-            .select('id, class_id, register_number, name, roll_number, email, phone, extra_data')
-            .eq('class_id', classId)
-            .order('register_number', { ascending: true });
-          studentRows = fallbackQuery.data as Array<Parameters<typeof mapStudentRow>[0]> | null;
-          queryError = fallbackQuery.error;
-        }
+      if (queryError && isMissingStudentColumnError(queryError)) {
+        const fallbackQuery = await supabase
+          .from('students')
+          .select('id, class_id, register_number, name, roll_number, email, phone, extra_data')
+          .eq('class_id', classId)
+          .order('register_number', { ascending: true });
+        studentRows = fallbackQuery.data as Array<Parameters<typeof mapStudentRow>[0]> | null;
+        queryError = fallbackQuery.error;
+      }
 
-        const statsMap = new Map<
-          string,
-          { attended: number; total: number; streak: ('present' | 'absent')[] }
-        >();
+      if (queryError) {
+        throw new Error(queryError.message || 'Unable to load students from database.');
+      }
 
-        if (!entriesQuery.error && entriesQuery.data) {
-          for (const sess of entriesQuery.data) {
-            const entries =
-              (sess.entries as Array<{ student_id: string; status: 'present' | 'absent' }>) || [];
-            for (const entry of entries) {
-              const current = statsMap.get(entry.student_id) || {
-                attended: 0,
-                total: 0,
-                streak: [],
-              };
-              current.total += 1;
-              if (entry.status === 'present') {
-                current.attended += 1;
-              }
-              if (current.streak.length < 5) {
-                current.streak.push(entry.status);
-              }
-              statsMap.set(entry.student_id, current);
+      const statsMap = new Map<
+        string,
+        { attended: number; total: number; streak: ('present' | 'absent')[] }
+      >();
+
+      if (!entriesQuery.error && entriesQuery.data) {
+        for (const sess of entriesQuery.data) {
+          const entries =
+            (sess.entries as Array<{ student_id: string; status: 'present' | 'absent' }>) || [];
+          for (const entry of entries) {
+            const current = statsMap.get(entry.student_id) || {
+              attended: 0,
+              total: 0,
+              streak: [],
+            };
+            current.total += 1;
+            if (entry.status === 'present') {
+              current.attended += 1;
             }
+            if (current.streak.length < 5) {
+              current.streak.push(entry.status);
+            }
+            statsMap.set(entry.student_id, current);
           }
         }
-
-        if (!queryError && studentRows !== null) {
-          const mapped = studentRows.map((d) => mapStudentRow(d, statsMap.get(d.id)));
-          localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(mapped));
-          return mapped;
-        }
-
-        if (queryError) {
-          console.warn('Supabase getStudents query error:', queryError);
-        }
-      } catch (err) {
-        console.warn('Error fetching students from Supabase, checking local cache:', err);
       }
+
+      return (studentRows || []).map((d) => mapStudentRow(d, statsMap.get(d.id)));
     }
 
     const saved = localStorage.getItem(LOCAL_STORAGE_STUDENTS_KEY + classId);
@@ -255,6 +274,9 @@ export const studentService = {
    * Add a single student with duplicate register number, email, and phone checks
    */
   async addStudent(classId: string, studentData: Omit<Student, 'id'>): Promise<Student> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('add a student');
+    }
     const existing = await this.getStudents(classId);
     const normalizedRegNo = studentData.registerNumber.trim().toUpperCase();
     const normalizedName = studentData.name.trim();
@@ -356,8 +378,10 @@ export const studentService = {
       }
     }
 
-    const updated = [newStudent, ...existing];
-    localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(updated));
+    if (!isSupabaseConfigured) {
+      const updated = [newStudent, ...existing];
+      localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(updated));
+    }
     return newStudent;
   },
 
@@ -365,6 +389,9 @@ export const studentService = {
    * Update student information in Supabase
    */
   async updateStudent(classId: string, studentId: string, updates: Partial<Student>): Promise<Student> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('update student details');
+    }
     const existing = await this.getStudents(classId);
     const target = existing.find((s) => s.id === studentId);
     if (!target) {
@@ -473,8 +500,10 @@ export const studentService = {
       }
     }
 
-    const updatedList = existing.map((s) => (s.id === studentId ? updatedStudent : s));
-    localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(updatedList));
+    if (!isSupabaseConfigured) {
+      const updatedList = existing.map((s) => (s.id === studentId ? updatedStudent : s));
+      localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(updatedList));
+    }
     return updatedStudent;
   },
 
@@ -483,6 +512,7 @@ export const studentService = {
    */
   async deleteStudent(classId: string, studentId: string): Promise<void> {
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('delete a student');
       const { error } = await supabase
         .from('students')
         .delete()
@@ -491,6 +521,7 @@ export const studentService = {
       if (error) {
         throw new Error(error.message || 'Failed to delete student from database.');
       }
+      return;
     }
 
     const existing = await this.getStudents(classId);
@@ -516,6 +547,9 @@ export const studentService = {
     }>,
     uploadMeta?: { fileName?: string }
   ): Promise<{ added: number; skipped: number; errors: string[]; batchId?: string }> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('import students');
+    }
     const existing = await this.getStudents(classId);
     const existingRegNos = new Set(existing.map((s) => s.registerNumber.trim().toUpperCase()));
 
@@ -659,8 +693,10 @@ export const studentService = {
         }
       }
 
-      const finalList = [...newlyAdded, ...existing];
-      localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(finalList));
+      if (!isSupabaseConfigured) {
+        const finalList = [...newlyAdded, ...existing];
+        localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(finalList));
+      }
     }
 
     return {
@@ -680,6 +716,9 @@ export const studentService = {
     studentIds: string[],
     fileName = 'Legacy Excel Import'
   ): Promise<{ batchId: string; fileName: string; taggedCount: number; taggedAt: string }> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('tag imported student records');
+    }
     const cleanIds = Array.from(new Set(studentIds.map((id) => id.trim()).filter(Boolean)));
     if (cleanIds.length === 0) {
       throw new Error('Please select at least one student record to designate as imported.');
@@ -768,22 +807,6 @@ export const studentService = {
         taggedCount += results.length;
       }
 
-      const updatedCache = existing.map((s) =>
-        targets.some((t) => t.id === s.id)
-          ? {
-              ...s,
-              extraData: {
-                ...(s.extraData || {}),
-                import_batch_id: fallbackBatchId,
-                import_file_name: cleanFileName,
-                imported_at: taggedAt,
-                import_source: 'legacy_excel',
-              },
-            }
-          : s
-      );
-      localStorage.setItem(LOCAL_STORAGE_STUDENTS_KEY + classId, JSON.stringify(updatedCache));
-
       return {
         batchId: fallbackBatchId,
         fileName: cleanFileName,
@@ -831,6 +854,9 @@ export const studentService = {
     classId: string,
     batchId: string
   ): Promise<{ deletedCount: number; skippedWithAttendanceCount: number; totalInBatch: number }> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('delete imported student records');
+    }
     const cleanBatchId = batchId.trim();
     if (!cleanBatchId) {
       throw new Error('Invalid upload batch identifier.');
@@ -936,6 +962,9 @@ export const studentService = {
   async deleteAllImportedStudents(
     classId: string
   ): Promise<{ deletedCount: number; skippedWithAttendanceCount: number; totalImported: number }> {
+    if (isSupabaseConfigured) {
+      assertOnlineForServerAction('delete imported student records');
+    }
     const existing = await this.getStudents(classId);
     const importedStudents = existing.filter((s) =>
       Boolean(String(s.extraData?.import_batch_id || '').trim())

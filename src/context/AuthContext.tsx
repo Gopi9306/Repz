@@ -31,6 +31,7 @@ import {
 } from '../utils/sessionWindow';
 import { CLASS_PROFILE } from '../data/mockData';
 import { AdminProfile, ClassProfile, Representative } from '../types';
+import { assertOnlineForServerAction, purgeSensitiveLocalDataCaches } from '../utils/networkGuard';
 
 type AuthRole = 'rep' | 'admin' | null;
 
@@ -131,6 +132,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )?.trim();
 
       // Step 1: Purge any expired daily 1:20 PM IST persisted session BEFORE restoring tokens
+      if (isSupabaseConfigured) {
+        purgeSensitiveLocalDataCaches();
+      }
       const bootCheck = purgeExpiredPersistedSessionOnBoot(supabaseUrl, supabaseAnonKey);
 
       const registerAuthListener = () => {
@@ -208,14 +212,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        const serverStatus = await fetchServerSessionWindowStatus();
-
         try {
           const {
             data: { session: initialSession },
           } = await supabase.auth.getSession();
 
           if (initialSession?.user) {
+            const storedRole = localStorage.getItem(AUTH_ROLE_KEY);
+            // Run server session check and profile/class lookup in parallel
+            const [serverStatus, verified] = await Promise.all([
+              fetchServerSessionWindowStatus(3500),
+              storedRole === 'admin'
+                ? verifyAdmin(initialSession.user)
+                : verifyRepresentative(initialSession.user),
+            ]);
+
             const clientValid = isClientSessionValid(initialSession, serverStatus.serverNowUtcMs);
             const backendValid = serverStatus.available ? serverStatus.sessionValid : clientValid;
 
@@ -235,15 +246,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               );
             }
 
-            if (isMounted) {
+            if (isMounted && verified) {
               setSession(initialSession);
               setUser(initialSession.user);
-            }
-            const storedRole = localStorage.getItem(AUTH_ROLE_KEY);
-            if (storedRole === 'admin') {
-              await verifyAdmin(initialSession.user);
-            } else {
-              await verifyRepresentative(initialSession.user);
             }
           } else {
             if (isMounted) {
@@ -269,8 +274,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         registerAuthListener();
+      } else if (import.meta.env.PROD) {
+        // Fail closed in production builds if Supabase environment variables are missing
+        clearCachedClientSession();
+        if (isMounted) {
+          setIsAuthenticated(false);
+          setAuthError('Application configuration error: Supabase environment variables are missing.');
+          setIsLoading(false);
+        }
       } else {
-        // In preview/local mode when Supabase is not configured yet
+        // In local development preview when Supabase is not configured yet
         const savedRepIdentifier = localStorage.getItem(LOCAL_SESSION_KEY);
         if (savedRepIdentifier) {
           if (bootCheck.hadExpiredSession || !isClientSessionValid(null)) {
@@ -560,26 +573,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('sign in');
       setLoginInProgress(true);
       try {
-        const serverStatus = await fetchServerSessionWindowStatus();
         localStorage.setItem(AUTH_ROLE_KEY, 'rep');
-        recordAuthenticatedSessionStart(null, serverStatus.serverNowUtcMs);
+        // Record session timestamp synchronously before signInWithPassword fires onAuthStateChange
+        recordAuthenticatedSessionStart(null, getServerAdjustedNowMs());
+
+        // Start server clock sync in parallel so it never adds a sequential RTT before sign-in
+        const serverStatusPromise = fetchServerSessionWindowStatus(3000);
         const authData = await signInWithUsername(username, password);
-        updateTrackedSessionFromLoginResponse(authData.session ?? null, serverStatus.serverNowUtcMs);
+
         if (authData.session) {
           setSession(authData.session);
         }
         if (authData.user) {
           setUser(authData.user);
-          // Immediately verify using the single nested query before returning to LoginPage
-          const authorized = await verifyRepresentative(authData.user);
+          const [serverStatus, authorized] = await Promise.all([
+            serverStatusPromise,
+            verifyRepresentative(authData.user),
+          ]);
+          updateTrackedSessionFromLoginResponse(
+            authData.session ?? null,
+            serverStatus.serverNowUtcMs
+          );
           if (!authorized) {
             clearTrackedSessionMetadata();
             throw new Error(
               'Access restricted: This account is not an authorized class representative for this college portal.'
             );
           }
+        } else {
+          const serverStatus = await serverStatusPromise;
+          updateTrackedSessionFromLoginResponse(
+            authData.session ?? null,
+            serverStatus.serverNowUtcMs
+          );
         }
       } catch (err: unknown) {
         localStorage.removeItem(AUTH_ROLE_KEY);
@@ -591,6 +620,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } finally {
         setLoginInProgress(false);
       }
+    } else if (import.meta.env.PROD) {
+      const msg = 'Supabase is not configured. Sign in requires an active backend connection.';
+      setAuthError(msg);
+      throw new Error(msg);
     } else {
       // Local preview fallback: validate password and username against mock representatives
       if (password.length < 4) {
@@ -619,25 +652,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(msg);
     }
 
+    assertOnlineForServerAction('sign in as administrator');
     setLoginInProgress(true);
     try {
-      const serverStatus = await fetchServerSessionWindowStatus();
       localStorage.setItem(AUTH_ROLE_KEY, 'admin');
-      recordAuthenticatedSessionStart(null, serverStatus.serverNowUtcMs);
+      recordAuthenticatedSessionStart(null, getServerAdjustedNowMs());
+
+      const serverStatusPromise = fetchServerSessionWindowStatus(3000);
       const authData = await signInAdminWithUsername(username, password);
-      updateTrackedSessionFromLoginResponse(authData.session ?? null, serverStatus.serverNowUtcMs);
+
       if (authData.session) {
         setSession(authData.session);
       }
       if (authData.user) {
         setUser(authData.user);
-        const authorized = await verifyAdmin(authData.user);
+        const [serverStatus, authorized] = await Promise.all([
+          serverStatusPromise,
+          verifyAdmin(authData.user),
+        ]);
+        updateTrackedSessionFromLoginResponse(
+          authData.session ?? null,
+          serverStatus.serverNowUtcMs
+        );
         if (!authorized) {
           clearTrackedSessionMetadata();
           throw new Error(
             'Access restricted: This account is not an authorized Repz administrator.'
           );
         }
+      } else {
+        const serverStatus = await serverStatusPromise;
+        updateTrackedSessionFromLoginResponse(
+          authData.session ?? null,
+          serverStatus.serverNowUtcMs
+        );
       }
     } catch (err: unknown) {
       localStorage.removeItem(AUTH_ROLE_KEY);
@@ -677,6 +725,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const simulateRepLogin = async (usernameOrEmail: string) => {
+    if (isSupabaseConfigured || import.meta.env.PROD) {
+      throw new Error('Demo login simulation is disabled in production.');
+    }
     setIsLoading(true);
     setAuthError(null);
     sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);

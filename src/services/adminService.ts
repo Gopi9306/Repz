@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { RepSlot } from '../types';
+import { assertOnlineForServerAction } from '../utils/networkGuard';
 
 export interface AdminClassOption {
   id: string;
@@ -25,6 +26,7 @@ export interface AdminRepUserRecord {
   department: string;
   slot: RepSlot;
   createdAt: string;
+  hasPasscode?: boolean;
 }
 
 export interface AdminAbsenteeRecord {
@@ -100,6 +102,7 @@ export const adminService = {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error('Supabase client is not configured.');
     }
+    assertOnlineForServerAction('create a class');
 
     const cleanName = payload.className.trim().replace(/\s+/g, ' ');
     if (!cleanName) {
@@ -444,6 +447,16 @@ export const adminService = {
       throw new Error(error.message || 'Failed to fetch Rep user accounts.');
     }
 
+    const passcodeStatusMap = new Map<string, boolean>();
+    const { data: statusRows, error: statusErr } = await supabase.rpc(
+      'admin_get_rep_passcode_statuses'
+    );
+    if (!statusErr && Array.isArray(statusRows)) {
+      (statusRows as Array<{ rep_id: string; has_passcode: boolean }>).forEach((row) => {
+        passcodeStatusMap.set(row.rep_id, Boolean(row.has_passcode));
+      });
+    }
+
     return (data || []).map((r) => {
       const assignments =
         (r.assignments as unknown as Array<{
@@ -465,12 +478,14 @@ export const adminService = {
         department: primary?.class?.department || '',
         slot: primary?.slot || 'Primary Rep',
         createdAt: r.created_at,
+        hasPasscode: passcodeStatusMap.get(r.id) ?? false,
       };
     });
   },
 
   /**
    * Create a new Rep user account in Supabase Auth + public.representatives + class_representatives
+   * along with their salted 4-digit Secret Passcode.
    */
   async createRepUser(payload: {
     classId: string | null;
@@ -481,12 +496,13 @@ export const adminService = {
     rollNumber: string;
     phone?: string;
     password: string;
+    secretPasscode: string;
   }): Promise<void> {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error('Supabase client is not configured.');
     }
 
-    const { error } = await supabase.rpc('admin_create_rep_user', {
+    const { error } = await supabase.rpc('admin_create_rep_user_with_passcode', {
       p_class_id: payload.classId || null,
       p_slot: payload.slot,
       p_username: payload.username.trim().toLowerCase(),
@@ -495,10 +511,39 @@ export const adminService = {
       p_roll_number: payload.rollNumber.trim().toUpperCase(),
       p_phone: (payload.phone || '').trim(),
       p_password: payload.password,
+      p_secret_passcode: payload.secretPasscode.trim(),
     });
 
     if (error) {
+      if (isMissingRpcError(error)) {
+        throw new Error(
+          'Secret passcode RPCs are not installed in Supabase yet. Run migration 20261227000000_secret_passcode_recovery.sql in Supabase SQL Editor.'
+        );
+      }
       throw new Error(formatRpcError(error, 'Failed to create Rep user account.'));
+    }
+  },
+
+  /**
+   * Admin configures or resets an existing Representative's 4-digit Secret Passcode.
+   */
+  async setRepSecretPasscode(repId: string, secretPasscode: string): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase client is not configured.');
+    }
+
+    const { error } = await supabase.rpc('admin_set_rep_secret_passcode', {
+      p_rep_id: repId,
+      p_secret_passcode: secretPasscode.trim(),
+    });
+
+    if (error) {
+      if (isMissingRpcError(error)) {
+        throw new Error(
+          'Secret passcode RPCs are not installed in Supabase yet. Run migration 20261227000000_secret_passcode_recovery.sql in Supabase SQL Editor.'
+        );
+      }
+      throw new Error(formatRpcError(error, 'Failed to set representative secret passcode.'));
     }
   },
 
@@ -718,12 +763,47 @@ export const adminService = {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error('Supabase client is not configured.');
     }
+    assertOnlineForServerAction('update administrator password');
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      throw new Error('Your session has expired. Please sign in again.');
+    }
+
+    let adminCheck = await supabase
+      .from('admins')
+      .select('id')
+      .eq('auth_user_id', user.id)
+      .maybeSingle();
+
+    if (!adminCheck.error && !adminCheck.data && user.email) {
+      adminCheck = await supabase
+        .from('admins')
+        .select('id')
+        .ilike('email', user.email)
+        .maybeSingle();
+    }
+
+    if (adminCheck.error || !adminCheck.data) {
+      throw new Error('Unauthorized: Administrator privileges required.');
+    }
 
     const { error } = await supabase.auth.updateUser({
       password: newPassword,
     });
 
     if (error) {
+      const code = (error as { code?: string }).code;
+      if (
+        code === 'same_password' ||
+        /different from the old password/i.test(error.message)
+      ) {
+        throw new Error('New password must be different from your current password.');
+      }
       throw new Error(error.message || 'Failed to update admin password.');
     }
   },

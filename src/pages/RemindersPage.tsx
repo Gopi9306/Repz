@@ -107,9 +107,9 @@ export const RemindersPage: React.FC = () => {
           ? `Marked "${item.title}" as completed.`
           : `Moved "${item.title}" back to upcoming.`
       );
-    } catch (err) {
+    } catch (err: unknown) {
       console.error(err);
-      setToastMsg('Failed to update status.');
+      setToastMsg(err instanceof Error ? err.message : 'Failed to update status.');
     }
   };
 
@@ -121,9 +121,9 @@ export const RemindersPage: React.FC = () => {
         prev.filter((r) => r.id !== item.id)
       );
       setToastMsg(`Removed reminder "${item.title}".`);
-    } catch (err) {
+    } catch (err: unknown) {
       console.error(err);
-      setToastMsg('Failed to delete reminder.');
+      setToastMsg(err instanceof Error ? err.message : 'Failed to delete reminder.');
     }
   };
 

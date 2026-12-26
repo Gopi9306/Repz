@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { ReminderCategory, ReminderItem, ReminderPriority } from '../types';
+import { assertOnlineForServerAction } from '../utils/networkGuard';
 
 const REMINDERS_STORAGE_KEY = 'repz_reminders_';
 
@@ -9,43 +10,33 @@ export const remindersService = {
    */
   async getReminders(classId: string): Promise<ReminderItem[]> {
     if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('reminders')
-          .select('*')
-          .eq('class_id', classId)
-          .order('due_date', { ascending: true })
-          .order('created_at', { ascending: false });
+      const { data, error } = await supabase
+        .from('reminders')
+        .select('*')
+        .eq('class_id', classId)
+        .order('due_date', { ascending: true })
+        .order('created_at', { ascending: false });
 
-        if (!error && data !== null) {
-          const mapped = data.map((d) => ({
-            id: d.id,
-            classId: d.class_id,
-            title: d.title,
-            description: d.description || '',
-            dueDate: d.due_date,
-            dueTime: d.due_time || '09:00 AM',
-            category: d.category as ReminderCategory,
-            priority: d.priority as ReminderPriority,
-            completed: d.completed,
-            assignedToRepId: d.assigned_to_rep_id || 'both',
-            googleCalendarEventId: d.google_calendar_event_id,
-            googleCalendarSyncedAt: d.google_calendar_synced_at,
-            createdAt: d.created_at,
-            updatedAt: d.updated_at,
-          }));
-
-          // Sync local storage cache with database records
-          localStorage.setItem(`${REMINDERS_STORAGE_KEY}${classId}`, JSON.stringify(mapped));
-          return mapped;
-        }
-
-        if (error) {
-          console.warn('Supabase getReminders query error:', error);
-        }
-      } catch (err) {
-        console.warn('Error fetching reminders from Supabase, checking local cache:', err);
+      if (error) {
+        throw new Error(error.message || 'Unable to load reminders.');
       }
+
+      return (data || []).map((d) => ({
+        id: d.id,
+        classId: d.class_id,
+        title: d.title,
+        description: d.description || '',
+        dueDate: d.due_date,
+        dueTime: d.due_time || '09:00 AM',
+        category: d.category as ReminderCategory,
+        priority: d.priority as ReminderPriority,
+        completed: d.completed,
+        assignedToRepId: d.assigned_to_rep_id || 'both',
+        googleCalendarEventId: d.google_calendar_event_id,
+        googleCalendarSyncedAt: d.google_calendar_synced_at,
+        createdAt: d.created_at,
+        updatedAt: d.updated_at,
+      }));
     }
 
     const cached = localStorage.getItem(`${REMINDERS_STORAGE_KEY}${classId}`);
@@ -77,6 +68,7 @@ export const remindersService = {
     let reminderId = `rem-${Date.now()}`;
 
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('create a reminder');
       const { data, error } = await supabase
         .from('reminders')
         .insert({
@@ -112,9 +104,11 @@ export const remindersService = {
       updatedAt: now,
     };
 
-    const current = await this.getReminders(classId);
-    const updated = [newReminder, ...current];
-    localStorage.setItem(`${REMINDERS_STORAGE_KEY}${classId}`, JSON.stringify(updated));
+    if (!isSupabaseConfigured) {
+      const current = await this.getReminders(classId);
+      const updated = [newReminder, ...current];
+      localStorage.setItem(`${REMINDERS_STORAGE_KEY}${classId}`, JSON.stringify(updated));
+    }
     return newReminder;
   },
 
@@ -140,6 +134,7 @@ export const remindersService = {
     };
 
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('update a reminder');
       const { error } = await supabase
         .from('reminders')
         .update({
@@ -162,8 +157,10 @@ export const remindersService = {
       }
     }
 
-    const updatedList = current.map((r) => (r.id === reminderId ? updatedRecord : r));
-    localStorage.setItem(`${REMINDERS_STORAGE_KEY}${classId}`, JSON.stringify(updatedList));
+    if (!isSupabaseConfigured) {
+      const updatedList = current.map((r) => (r.id === reminderId ? updatedRecord : r));
+      localStorage.setItem(`${REMINDERS_STORAGE_KEY}${classId}`, JSON.stringify(updatedList));
+    }
     return updatedRecord;
   },
 
@@ -172,6 +169,7 @@ export const remindersService = {
    */
   async deleteReminder(classId: string, reminderId: string): Promise<void> {
     if (isSupabaseConfigured && supabase) {
+      assertOnlineForServerAction('delete a reminder');
       const { error } = await supabase
         .from('reminders')
         .delete()
@@ -180,6 +178,7 @@ export const remindersService = {
       if (error) {
         throw new Error(error.message || 'Failed to delete reminder from database.');
       }
+      return;
     }
 
     const current = await this.getReminders(classId);

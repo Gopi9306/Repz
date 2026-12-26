@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -6,20 +6,28 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   Lock,
-  Mail,
   Moon,
   Quote,
   ShieldAlert,
+  ShieldCheck,
   Sun,
   User,
 } from 'lucide-react';
 import classroomHeroImg from '../assets/classroom-hero.jpg';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import {
+  isValidFourDigitPasscode,
+  type PasscodeAccountRole,
+  sanitizeFourDigitInput,
+  secretPasscodeService,
+} from '../services/secretPasscodeService';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { RepzLogo } from '../components/ui/RepzLogo';
+import { validateStrongPassword } from '../utils/passwordValidation';
 
 export const LoginPage: React.FC = () => {
   const {
@@ -28,7 +36,6 @@ export const LoginPage: React.FC = () => {
     isLoading,
     loginWithUsername,
     loginAdminWithUsername,
-    requestPasswordReset,
     authError,
     clearAuthError,
   } = useAuth();
@@ -54,14 +61,24 @@ export const LoginPage: React.FC = () => {
   const [showAdminPassword, setShowAdminPassword] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Forgot Password Modal State
+  // Forgot Password Recovery State (Role-preserved: Admin or Representative)
   const [forgotModalOpen, setForgotModalOpen] = useState(false);
-  const [recoveryInput, setRecoveryInput] = useState('');
-  const [isSendingRecovery, setIsSendingRecovery] = useState(false);
-  const [recoverySuccess, setRecoverySuccess] = useState<string | null>(null);
+  const [recoveryRole, setRecoveryRole] = useState<PasscodeAccountRole>('rep');
+  const [recoveryStep, setRecoveryStep] = useState<'verify' | 'reset' | 'done'>('verify');
+  const [recoveryUsername, setRecoveryUsername] = useState('');
+  const [recoveryPasscode, setRecoveryPasscode] = useState('');
+  const [showRecoveryPasscode, setShowRecoveryPasscode] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
+  const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('');
+  const [showRecoveryNewPassword, setShowRecoveryNewPassword] = useState(false);
+  const [showRecoveryConfirmPassword, setShowRecoveryConfirmPassword] = useState(false);
+  const [isRecoverySubmitting, setIsRecoverySubmitting] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoverySuccess, setRecoverySuccess] = useState<string | null>(null);
 
   // If already authenticated, redirect to role-appropriate dashboard
   if (isAdminAuthenticated && !isLoading) {
@@ -72,7 +89,13 @@ export const LoginPage: React.FC = () => {
   }
 
   const handleToggleAdminMode = () => {
-    setIsAdminMode((prev) => !prev);
+    setIsAdminMode((prev) => {
+      const next = !prev;
+      if (next) {
+        void import('./AdminDashboardPage');
+      }
+      return next;
+    });
     setActionError(null);
     clearAuthError();
     setAdminPassword('');
@@ -80,6 +103,7 @@ export const LoginPage: React.FC = () => {
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
     setActionError(null);
     clearAuthError();
 
@@ -93,14 +117,18 @@ export const LoginPage: React.FC = () => {
         return;
       }
 
+      isSubmittingRef.current = true;
       setIsSubmitting(true);
       try {
+        // Preload AdminDashboardPage chunk in parallel with auth so redirect is instant
+        void import('./AdminDashboardPage');
         await loginAdminWithUsername(adminUsername.trim(), adminPassword);
         navigate('/admin', { replace: true });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Invalid admin username or password.';
         setActionError(msg);
       } finally {
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
       }
       return;
@@ -116,6 +144,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       await loginWithUsername(username.trim(), password, rememberMe);
@@ -124,31 +153,138 @@ export const LoginPage: React.FC = () => {
       const msg = err instanceof Error ? err.message : 'Invalid representative username or password.';
       setActionError(msg);
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
-  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const openForgotPasswordModal = (role: PasscodeAccountRole) => {
+    setRecoveryRole(role);
+    setRecoveryStep('verify');
+    setRecoveryUsername(role === 'admin' ? adminUsername : username);
+    setRecoveryPasscode('');
+    setShowRecoveryPasscode(false);
+    setResetToken('');
+    setRecoveryNewPassword('');
+    setRecoveryConfirmPassword('');
+    setShowRecoveryNewPassword(false);
+    setShowRecoveryConfirmPassword(false);
     setRecoveryError(null);
     setRecoverySuccess(null);
+    setForgotModalOpen(true);
+  };
 
-    if (!recoveryInput.trim()) {
-      setRecoveryError('Please enter your representative username or email.');
+  const closeForgotPasswordModal = () => {
+    if (isRecoverySubmitting) return;
+    if (recoveryStep === 'done') {
+      setIsAdminMode(recoveryRole === 'admin');
+    }
+    setForgotModalOpen(false);
+    setRecoveryPasscode('');
+    setResetToken('');
+    setRecoveryNewPassword('');
+    setRecoveryConfirmPassword('');
+    setRecoveryError(null);
+  };
+
+  const handleVerifyRecoveryPasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryError(null);
+
+    if (!recoveryUsername.trim()) {
+      setRecoveryError(
+        recoveryRole === 'admin'
+          ? 'Please enter your admin username.'
+          : 'Please enter your representative username.'
+      );
       return;
     }
 
-    setIsSendingRecovery(true);
+    if (!isValidFourDigitPasscode(recoveryPasscode)) {
+      setRecoveryError('Secret passcode must contain exactly 4 numeric digits.');
+      return;
+    }
+
+    setIsRecoverySubmitting(true);
     try {
-      const res = await requestPasswordReset(recoveryInput.trim());
-      setRecoverySuccess(
-        `A password recovery link has been dispatched to your registered email (${res.maskedEmail}). Please check your inbox to reset your password.`
+      const result = await secretPasscodeService.verifyRecoveryPasscode(
+        recoveryRole,
+        recoveryUsername.trim(),
+        recoveryPasscode
       );
+
+      if (!result.verified || !result.resetToken) {
+        setRecoveryError(result.error || 'Invalid username or secret passcode.');
+        return;
+      }
+
+      setResetToken(result.resetToken);
+      setRecoveryPasscode('');
+      setRecoveryStep('reset');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to send password recovery email.';
-      setRecoveryError(msg);
+      setRecoveryError(
+        err instanceof Error ? err.message : 'Unable to verify secret passcode.'
+      );
     } finally {
-      setIsSendingRecovery(false);
+      setIsRecoverySubmitting(false);
+    }
+  };
+
+  const handleCompletePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryError(null);
+
+    const validationError = validateStrongPassword(
+      recoveryNewPassword,
+      recoveryConfirmPassword,
+      [recoveryUsername]
+    );
+    if (validationError) {
+      setRecoveryError(validationError);
+      return;
+    }
+
+    setIsRecoverySubmitting(true);
+    try {
+      const result = await secretPasscodeService.completePasswordReset(
+        recoveryRole,
+        recoveryUsername.trim(),
+        resetToken,
+        recoveryNewPassword
+      );
+
+      if (!result.success) {
+        if (result.expired) {
+          setResetToken('');
+          setRecoveryStep('verify');
+        }
+        setRecoveryError(result.error || 'Unable to reset password.');
+        return;
+      }
+
+      const cleanUser = recoveryUsername.trim().toLowerCase();
+      if (recoveryRole === 'admin') {
+        setIsAdminMode(true);
+        setAdminUsername(cleanUser);
+        setAdminPassword('');
+      } else {
+        setIsAdminMode(false);
+        setUsername(cleanUser);
+        setPassword('');
+      }
+      setActionError(null);
+      clearAuthError();
+      setResetToken('');
+      setRecoveryNewPassword('');
+      setRecoveryConfirmPassword('');
+      setRecoverySuccess(
+        `Your ${recoveryRole === 'admin' ? 'Administrator' : 'Representative'} password has been reset successfully. You can now sign in with your existing username and new password.`
+      );
+      setRecoveryStep('done');
+    } catch (err: unknown) {
+      setRecoveryError(err instanceof Error ? err.message : 'Unable to reset password.');
+    } finally {
+      setIsRecoverySubmitting(false);
     }
   };
 
@@ -320,17 +456,26 @@ export const LoginPage: React.FC = () => {
                     disabled={isSubmitting}
                     className="inline-flex h-11 min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#192B4D] px-5 text-sm font-bold text-white shadow-sm transition-all duration-150 hover:bg-[#13223F] active:scale-[0.99] disabled:pointer-events-none disabled:opacity-60 cursor-pointer dark:bg-[#0866D6] dark:hover:bg-[#0757B8]"
                   >
+                    {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
                     <span>{isSubmitting ? 'Signing In...' : 'Sign In as Admin'}</span>
                     {!isSubmitting && <ArrowRight className="h-4 w-4" />}
                   </button>
 
-                  <div className="text-center">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <button
                       type="button"
                       onClick={handleToggleAdminMode}
-                      className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-[#192B4D] hover:underline cursor-pointer dark:text-[#7CC4FA]"
+                      className="inline-flex min-h-[44px] items-center font-semibold text-[#192B4D] hover:underline cursor-pointer dark:text-[#7CC4FA]"
                     >
                       Back to Representative Login
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openForgotPasswordModal('admin')}
+                      className="inline-flex min-h-[44px] items-center font-semibold text-[#192B4D] hover:underline cursor-pointer dark:text-[#7CC4FA]"
+                    >
+                      Forgot password?
                     </button>
                   </div>
                 </>
@@ -396,6 +541,7 @@ export const LoginPage: React.FC = () => {
                     disabled={isSubmitting}
                     className="inline-flex h-11 min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#192B4D] px-5 text-sm font-bold text-white shadow-sm transition-all duration-150 hover:bg-[#13223F] active:scale-[0.99] disabled:pointer-events-none disabled:opacity-60 cursor-pointer dark:bg-[#0866D6] dark:hover:bg-[#0757B8]"
                   >
+                    {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
                     <span>{isSubmitting ? 'Signing In...' : 'Login'}</span>
                     {!isSubmitting && <ArrowRight className="h-4 w-4" />}
                   </button>
@@ -414,12 +560,7 @@ export const LoginPage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setForgotModalOpen(true);
-                        setRecoveryInput(username);
-                        setRecoverySuccess(null);
-                        setRecoveryError(null);
-                      }}
+                      onClick={() => openForgotPasswordModal('rep')}
                       className="inline-flex min-h-[44px] items-center font-semibold text-[#192B4D] hover:underline cursor-pointer dark:text-[#7CC4FA]"
                     >
                       Forgot password?
@@ -439,81 +580,262 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* ========================================================================= */}
-      {/* FORGOT PASSWORD MODAL                                                     */}
+      {/* FORGOT PASSWORD RECOVERY MODAL (SECRET PASSCODE VERIFICATION)             */}
       {/* ========================================================================= */}
       <Modal
         open={forgotModalOpen}
-        onClose={() => setForgotModalOpen(false)}
-        title="Reset Representative Password"
-        subtitle="Password recovery instructions will be sent to your registered college email."
+        onClose={closeForgotPasswordModal}
+        title={
+          recoveryRole === 'admin'
+            ? 'Reset Admin Password'
+            : 'Reset Representative Password'
+        }
+        subtitle={
+          recoveryStep === 'verify'
+            ? `Verify your ${
+                recoveryRole === 'admin' ? 'admin' : 'representative'
+              } username and 4-digit Secret Passcode.`
+            : recoveryStep === 'reset'
+              ? `Create a new password for @${recoveryUsername.trim().toLowerCase()}`
+              : 'Password Reset Complete'
+        }
         maxWidthClass="max-w-md"
+        centeredOnMobile
       >
-        {recoverySuccess ? (
-          <div className="space-y-4 py-2">
+        {recoveryStep === 'done' && recoverySuccess ? (
+          <div className="space-y-4 py-1">
             <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <div className="text-xs leading-relaxed">
-                <p className="font-bold text-sm">Recovery Link Sent</p>
+                <p className="text-sm font-bold">Password Reset Successful</p>
                 <p className="mt-1">{recoverySuccess}</p>
               </div>
             </div>
 
             <Button
-              className="w-full justify-center"
-              onClick={() => setForgotModalOpen(false)}
+              type="button"
+              variant="primary"
+              size="md"
+              onClick={closeForgotPasswordModal}
+              className="h-10 w-full justify-center text-xs"
             >
-              Back to Login
+              {recoveryRole === 'admin'
+                ? 'Back to Admin Login'
+                : 'Back to Representative Login'}
             </Button>
           </div>
-        ) : (
-          <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
+        ) : recoveryStep === 'verify' ? (
+          <form onSubmit={handleVerifyRecoveryPasscode} noValidate className="space-y-4">
             {recoveryError && (
-              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+              >
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                 <p>{recoveryError}</p>
               </div>
             )}
 
             <div>
-              <label
-                htmlFor="recoveryInput"
-                className="repz-label"
-              >
-                Representative Username or Email
+              <label htmlFor="recovery-username" className="repz-label">
+                {recoveryRole === 'admin' ? 'Admin Username' : 'Representative Username'}
               </label>
               <div className="relative flex w-full items-center">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-slate-400">
-                  <Mail className="h-4 w-4" />
+                  <User className="h-4 w-4" />
                 </div>
                 <input
-                  id="recoveryInput"
+                  id="recovery-username"
                   type="text"
                   required
-                  value={recoveryInput}
-                  onChange={(e) => setRecoveryInput(e.target.value)}
-                  placeholder="Enter username or college email"
+                  autoComplete="username"
+                  value={recoveryUsername}
+                  onChange={(e) => {
+                    setRecoveryUsername(e.target.value);
+                    if (recoveryError) setRecoveryError(null);
+                  }}
+                  placeholder={
+                    recoveryRole === 'admin'
+                      ? 'Enter admin username'
+                      : 'Enter representative username'
+                  }
                   className="box-border h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-10 text-xs text-slate-900 focus:border-[#0866D6] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-white dark:focus:bg-[#111B27]"
                 />
               </div>
-              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                A verification link will be sent to the official recovery email linked with this username.
-              </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div>
+              <label htmlFor="recovery-passcode" className="repz-label">
+                4-Digit Secret Passcode
+              </label>
+              <div className="relative flex w-full items-center">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-slate-400">
+                  <ShieldCheck className="h-4 w-4" />
+                </div>
+                <input
+                  id="recovery-passcode"
+                  type={showRecoveryPasscode ? 'text' : 'password'}
+                  inputMode="numeric"
+                  pattern="\d{4}"
+                  maxLength={4}
+                  required
+                  autoComplete="off"
+                  value={recoveryPasscode}
+                  onChange={(e) => {
+                    setRecoveryPasscode(sanitizeFourDigitInput(e.target.value));
+                    if (recoveryError) setRecoveryError(null);
+                  }}
+                  placeholder="Enter 4-digit passcode"
+                  className="box-border h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 pr-10 pl-10 font-mono text-xs tracking-widest text-slate-900 focus:border-[#0866D6] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-white dark:focus:bg-[#111B27]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowRecoveryPasscode((prev) => !prev)}
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  aria-label={showRecoveryPasscode ? 'Hide passcode' : 'Show passcode'}
+                >
+                  {showRecoveryPasscode ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-4 sm:flex sm:flex-row sm:justify-end dark:border-slate-800">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setForgotModalOpen(false)}
+                size="md"
+                onClick={closeForgotPasswordModal}
+                disabled={isRecoverySubmitting}
+                className="h-10 w-full text-xs sm:w-auto"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
-                disabled={isSendingRecovery}
-                leftIcon={<KeyRound className="h-4 w-4" />}
+                variant="primary"
+                size="md"
+                disabled={isRecoverySubmitting}
+                leftIcon={<KeyRound className="h-3.5 w-3.5" />}
+                className="h-10 w-full text-xs whitespace-nowrap sm:w-auto"
               >
-                {isSendingRecovery ? 'Sending...' : 'Send Recovery Link'}
+                {isRecoverySubmitting ? 'Verifying...' : 'Verify Passcode'}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleCompletePasswordReset} noValidate className="space-y-4">
+            {recoveryError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+              >
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                <p>{recoveryError}</p>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="recovery-new-password" className="repz-label">
+                New Password
+              </label>
+              <div className="relative flex w-full items-center">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-slate-400">
+                  <Lock className="h-4 w-4" />
+                </div>
+                <input
+                  id="recovery-new-password"
+                  type={showRecoveryNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={recoveryNewPassword}
+                  onChange={(e) => {
+                    setRecoveryNewPassword(e.target.value);
+                    if (recoveryError) setRecoveryError(null);
+                  }}
+                  placeholder="Enter new password"
+                  className="box-border h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 pr-10 pl-10 text-xs text-slate-900 focus:border-[#0866D6] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-white dark:focus:bg-[#111B27]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowRecoveryNewPassword((prev) => !prev)}
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  aria-label={showRecoveryNewPassword ? 'Hide new password' : 'Show new password'}
+                >
+                  {showRecoveryNewPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="recovery-confirm-password" className="repz-label">
+                Confirm New Password
+              </label>
+              <div className="relative flex w-full items-center">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-slate-400">
+                  <Lock className="h-4 w-4" />
+                </div>
+                <input
+                  id="recovery-confirm-password"
+                  type={showRecoveryConfirmPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={recoveryConfirmPassword}
+                  onChange={(e) => {
+                    setRecoveryConfirmPassword(e.target.value);
+                    if (recoveryError) setRecoveryError(null);
+                  }}
+                  placeholder="Confirm new password"
+                  className="box-border h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 pr-10 pl-10 text-xs text-slate-900 focus:border-[#0866D6] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0E1621] dark:text-white dark:focus:bg-[#111B27]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowRecoveryConfirmPassword((prev) => !prev)}
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  aria-label={
+                    showRecoveryConfirmPassword
+                      ? 'Hide confirm password'
+                      : 'Show confirm password'
+                  }
+                >
+                  {showRecoveryConfirmPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-4 sm:flex sm:flex-row sm:justify-end dark:border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                onClick={closeForgotPasswordModal}
+                disabled={isRecoverySubmitting}
+                className="h-10 w-full text-xs sm:w-auto"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                disabled={isRecoverySubmitting}
+                leftIcon={<KeyRound className="h-3.5 w-3.5" />}
+                className="h-10 w-full text-xs whitespace-nowrap sm:w-auto"
+              >
+                {isRecoverySubmitting ? 'Resetting...' : 'Reset Password'}
               </Button>
             </div>
           </form>
