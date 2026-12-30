@@ -5,6 +5,7 @@ const SENSITIVE_DATA_PREFIXES = [
   'repz_reminders_',
   'repz_tt_',
   'repz_calendar_',
+  'repz_tracker_',
 ];
 
 /**

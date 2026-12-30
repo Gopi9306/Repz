@@ -193,6 +193,9 @@ test('Supabase Migrations: RLS enabled on sensitive tables & daily 1:20 PM IST c
     'rep_secret_passcodes',
     'password_reset_tokens',
     'recovery_rate_limits',
+    'tracker_activities',
+    'tracker_columns',
+    'tracker_entries',
   ];
   for (const tbl of rlsTables) {
     assert.match(

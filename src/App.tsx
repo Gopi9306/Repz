@@ -28,6 +28,9 @@ const AcademicCalendarPage = lazy(() =>
 const StudentDetailsPage = lazy(() =>
   import('./pages/StudentDetailsPage').then((m) => ({ default: m.StudentDetailsPage }))
 );
+const StudentTrackerPage = lazy(() =>
+  import('./pages/StudentTrackerPage').then((m) => ({ default: m.StudentTrackerPage }))
+);
 const AttendanceHistoryPage = lazy(() =>
   import('./pages/AttendanceHistoryPage').then((m) => ({ default: m.AttendanceHistoryPage }))
 );
@@ -203,6 +206,14 @@ export function App() {
                   element={
                     <Suspense fallback={<RouteContentFallback />}>
                       <StudentDetailsPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/tracker"
+                  element={
+                    <Suspense fallback={<RouteContentFallback />}>
+                      <StudentTrackerPage />
                     </Suspense>
                   }
                 />

@@ -334,3 +334,92 @@ export interface ResolvedCalendarDateStatus {
   statusMessage: string;
 }
 
+// ==============================================================================
+// STUDENT TRACKER MODULE DOMAIN MODELS
+// ==============================================================================
+
+export type TrackerColumnType =
+  | 'status_buttons'
+  | 'amount'
+  | 'number'
+  | 'text'
+  | 'date'
+  | 'dropdown'
+  | 'checkbox';
+
+export type TrackerOptionTone = 'blue' | 'emerald' | 'amber' | 'red' | 'violet' | 'slate';
+export type TrackerColumnWidth = 'auto' | 'compact' | 'standard' | 'wide';
+
+export interface TrackerColumnOption {
+  id: string;
+  label: string;
+  tone?: TrackerOptionTone;
+}
+
+export interface TrackerColumnConfig {
+  currencySymbol?: string;
+  checkboxLabel?: string;
+  placeholder?: string;
+  width?: TrackerColumnWidth;
+  expectedAmount?: number;
+}
+
+export interface TrackerActivity {
+  id: string;
+  classId: string;
+  name: string;
+  description: string;
+  createdByRepId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrackerColumn {
+  id: string;
+  activityId: string;
+  classId: string;
+  name: string;
+  columnType: TrackerColumnType;
+  options: TrackerColumnOption[];
+  config: TrackerColumnConfig;
+  isMandatory: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrackerEntry {
+  id: string;
+  activityId: string;
+  columnId: string;
+  studentId: string;
+  classId: string;
+  value: string;
+  updatedByRepId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrackerColumnDraft {
+  name: string;
+  columnType: TrackerColumnType;
+  options: TrackerColumnOption[];
+  config: TrackerColumnConfig;
+  isMandatory: boolean;
+  position: number; // 1-indexed target position
+}
+
+export interface TrackerColumnCompatibilityReport {
+  isCompatible: boolean;
+  renamedOptions: Array<{ from: string; to: string }>;
+  removedOptionsInUse: string[];
+  incompatibleEntries: Array<{
+    entryId: string;
+    studentId: string;
+    oldValue: string;
+    reason: string;
+  }>;
+  preservedCount: number;
+  warnings: string[];
+}
+

@@ -8,6 +8,7 @@ import {
   Calendar,
   CalendarClock,
   CheckSquare,
+  ClipboardList,
   Clock,
   History,
   Plus,
@@ -262,10 +263,20 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <span className="inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-200">
-          <Calendar className="h-4 w-4 text-[#0866D6] dark:text-[#66B8FA]" />
-          {formatDateDisplayIST(todayDate)}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-200">
+            <Calendar className="h-4 w-4 text-[#0866D6] dark:text-[#66B8FA]" />
+            {formatDateDisplayIST(todayDate)}
+          </span>
+          <Link
+            to="/tracker"
+            title="Student Tracker"
+            aria-label="Student Tracker"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-[#0866D6] shadow-2xs transition-colors hover:border-[#0878D1]/40 hover:bg-[#EAF4FC] active:scale-95 dark:border-slate-800 dark:bg-[#111B27] dark:text-[#66B8FA] dark:hover:border-[#0878D1]/50 dark:hover:bg-[#0878D1]/20"
+          >
+            <ClipboardList className="h-4.5 w-4.5" />
+          </Link>
+        </div>
       </div>
 
       {/* ========================================================================= */}

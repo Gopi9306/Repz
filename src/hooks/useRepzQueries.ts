@@ -7,6 +7,7 @@ import { timetableService } from '../services/timetableService';
 import { calendarService } from '../services/calendarService';
 import { attendanceService } from '../services/attendanceService';
 import { remindersService } from '../services/remindersService';
+import { trackerService } from '../services/trackerService';
 
 export function useStudentCountQuery(classId: string) {
   return useQuery({
@@ -125,6 +126,33 @@ export function useRemindersQuery(classId: string) {
   });
 }
 
+export function useTrackerActivitiesQuery(classId: string) {
+  return useQuery({
+    queryKey: repzKeys.trackerActivities(classId),
+    queryFn: () => trackerService.getActivities(classId),
+    enabled: Boolean(classId),
+    staleTime: 60 * 1000,
+  });
+}
+
+export function useTrackerColumnsQuery(classId: string, activityId?: string) {
+  return useQuery({
+    queryKey: repzKeys.trackerColumns(classId, activityId || ''),
+    queryFn: () => trackerService.getColumns(classId, activityId!),
+    enabled: Boolean(classId && activityId),
+    staleTime: 60 * 1000,
+  });
+}
+
+export function useTrackerEntriesQuery(classId: string, activityId?: string) {
+  return useQuery({
+    queryKey: repzKeys.trackerEntries(classId, activityId || ''),
+    queryFn: () => trackerService.getEntries(classId, activityId!),
+    enabled: Boolean(classId && activityId),
+    staleTime: 30 * 1000,
+  });
+}
+
 /**
  * Single shared Supabase Realtime listener mounted in AppShell.
  * Synchronizes both representatives automatically by invalidating only the affected React Query caches.
@@ -197,6 +225,27 @@ export function useClassRealtimeSync(classId: string) {
         () => {
           qc.invalidateQueries({ queryKey: ['repz', classId, 'date-status'] });
           qc.invalidateQueries({ queryKey: repzKeys.calendars(classId) });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tracker_activities', filter: `class_id=eq.${classId}` },
+        () => {
+          qc.invalidateQueries({ queryKey: repzKeys.trackerActivities(classId) });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tracker_columns', filter: `class_id=eq.${classId}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ['repz', classId, 'tracker-columns'] });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tracker_entries', filter: `class_id=eq.${classId}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ['repz', classId, 'tracker-entries'] });
         }
       )
       .subscribe();

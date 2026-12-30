@@ -36,4 +36,9 @@ export const repzKeys = {
   allSessions: (classId: string) => ['repz', classId, 'sessions', 'all'] as const,
   reminders: (classId: string) => ['repz', classId, 'reminders'] as const,
   calendars: (classId: string) => ['repz', classId, 'calendars'] as const,
+  trackerActivities: (classId: string) => ['repz', classId, 'tracker-activities'] as const,
+  trackerColumns: (classId: string, activityId: string) =>
+    ['repz', classId, 'tracker-columns', activityId] as const,
+  trackerEntries: (classId: string, activityId: string) =>
+    ['repz', classId, 'tracker-entries', activityId] as const,
 };

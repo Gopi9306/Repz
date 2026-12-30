@@ -8,7 +8,7 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 await build({
-  entryPoints: ['tests/unit.test.ts', 'tests/pwa-and-security-config.test.ts'],
+  entryPoints: ['tests/unit.test.ts', 'tests/pwa-and-security-config.test.ts', 'tests/tracker.test.ts'],
   outdir: outDir,
   bundle: true,
   platform: 'node',
@@ -26,7 +26,12 @@ await build({
 
 const result = spawnSync(
   process.execPath,
-  ['--test', path.join(outDir, 'unit.test.mjs'), path.join(outDir, 'pwa-and-security-config.test.mjs')],
+  [
+    '--test',
+    path.join(outDir, 'unit.test.mjs'),
+    path.join(outDir, 'pwa-and-security-config.test.mjs'),
+    path.join(outDir, 'tracker.test.mjs'),
+  ],
   { stdio: 'inherit' }
 );
 

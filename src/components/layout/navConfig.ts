@@ -5,6 +5,7 @@ import {
   History,
   LayoutDashboard,
   Settings,
+  Table2,
   Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -53,6 +54,14 @@ export const NAV_ITEMS: NavItem[] = [
     title: 'Student Directory',
     subtitle: 'Class roster & individual attendance records',
     icon: Users,
+  },
+  {
+    path: '/tracker',
+    label: 'Student Tracker',
+    shortLabel: 'Tracker',
+    title: 'Student Tracker',
+    subtitle: 'Customizable spreadsheet for class activities',
+    icon: Table2,
   },
   {
     path: '/history',
