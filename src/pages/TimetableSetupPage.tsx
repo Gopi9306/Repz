@@ -457,7 +457,7 @@ export const TimetableSetupPage: React.FC = () => {
         </Link>
       </div>
       {/* Compact Semester & Configuration Toolbar */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
@@ -467,7 +467,7 @@ export const TimetableSetupPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
             {/* Semester Dropdown Switcher */}
             {semesters.length > 1 && (
               <select

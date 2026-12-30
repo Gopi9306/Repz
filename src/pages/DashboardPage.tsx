@@ -454,9 +454,8 @@ export const DashboardPage: React.FC = () => {
                       <p className="mt-0.5 text-[11px] leading-snug break-words text-slate-300/85">
                         {item.description?.trim()
                           ? item.description
-                          : `${formatDateDisplayIST(item.dueDate)}${
-                              item.dueTime && item.dueTime.trim() !== '' ? ` • ${item.dueTime}` : ''
-                            }`}
+                          : `${formatDateDisplayIST(item.dueDate)}${item.dueTime && item.dueTime.trim() !== '' ? ` • ${item.dueTime}` : ''
+                          }`}
                       </p>
                     </div>
                   ))}
@@ -477,9 +476,9 @@ export const DashboardPage: React.FC = () => {
       </section>
 
       {/* ========================================================================= */}
-      {/* 3B. DESKTOP & LAPTOP FOUR SUMMARY CARDS IN ONE ROW (lg+)                  */}
+      {/* 3B. TABLET 2x2 & LAPTOP/DESKTOP FOUR SUMMARY CARDS IN ONE ROW (lg+)       */}
       {/* ========================================================================= */}
-      <div className="hidden lg:grid lg:grid-cols-4 lg:gap-4">
+      <div className="hidden lg:grid lg:grid-cols-2 lg:gap-4 xl:grid-cols-4">
         {/* 1. Total Students */}
         <StatTile
           label="Total Students"
@@ -587,9 +586,9 @@ export const DashboardPage: React.FC = () => {
       {/* ========================================================================= */}
       {/* 4. SIDE-BY-SIDE: TODAY'S TIMETABLE + UPCOMING CLASS REMINDERS             */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-5">
         {/* LEFT HALF: Today's Timetable */}
-        <Card padding="none" className="overflow-hidden lg:col-span-6">
+        <Card padding="none" className="overflow-hidden md:col-span-6">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
             <div className="flex min-w-0 items-center gap-2">
               <CalendarClock className="h-4.5 w-4.5 shrink-0 text-[#0866D6] dark:text-[#66B8FA]" />
@@ -644,7 +643,7 @@ export const DashboardPage: React.FC = () => {
         </Card>
 
         {/* RIGHT HALF: Upcoming Class Reminders */}
-        <Card padding="none" className="overflow-hidden lg:col-span-6">
+        <Card padding="none" className="overflow-hidden md:col-span-6">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
             <div className="flex min-w-0 items-center gap-2">
               <Bell className="h-4.5 w-4.5 shrink-0 text-[#0866D6] dark:text-[#66B8FA]" />

@@ -808,12 +808,15 @@ export const AcademicCalendarPage: React.FC = () => {
               <table className="repz-table">
                 <thead className="repz-table-head dark:border-slate-800 dark:bg-[#172434]/80 dark:text-slate-400">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Date</th>
-                    <th className="px-4 py-3 font-semibold">Weekday</th>
-                    <th className="px-4 py-3 font-semibold">Day Order</th>
-                    <th className="px-4 py-3 font-semibold">Status / Holiday Indicator</th>
-                    <th className="px-4 py-3 font-semibold">Remarks</th>
-                    <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                    <th className="px-2.5 py-2.5 font-semibold sm:px-4 sm:py-3">Date</th>
+                    <th className="hidden px-4 py-3 font-semibold sm:table-cell">Weekday</th>
+                    <th className="px-2 py-2.5 font-semibold sm:px-4 sm:py-3">Day Order</th>
+                    <th className="px-2 py-2.5 font-semibold sm:px-4 sm:py-3">
+                      <span className="sm:hidden">Status</span>
+                      <span className="hidden sm:inline">Status / Holiday Indicator</span>
+                    </th>
+                    <th className="hidden px-4 py-3 font-semibold md:table-cell">Remarks</th>
+                    <th className="px-2.5 py-2.5 font-semibold text-right sm:px-4 sm:py-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
@@ -851,13 +854,16 @@ export const AcademicCalendarPage: React.FC = () => {
                       if (isEditing) {
                         return (
                           <tr key={entry.id} className="bg-[#EAF4FC]/60 dark:bg-[#0878D1]/10">
-                            <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-white">
-                              {entry.date}
+                            <td className="px-2.5 py-2.5 font-mono font-bold text-slate-900 sm:px-4 sm:py-3 dark:text-white">
+                              <span>{entry.date}</span>
+                              <span className="block font-sans text-[10px] font-normal text-slate-500 sm:hidden">
+                                {entry.weekday}
+                              </span>
                             </td>
-                            <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                            <td className="hidden px-4 py-3 text-slate-600 sm:table-cell dark:text-slate-300">
                               {entry.weekday}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2.5 sm:px-4 sm:py-3">
                               <select
                                 value={editForm.dayOrder ?? entry.dayOrder}
                                 onChange={(e) => setEditForm((prev) => ({ ...prev, dayOrder: e.target.value }))}
@@ -873,8 +879,8 @@ export const AcademicCalendarPage: React.FC = () => {
                                 <option value="F">Day Order F</option>
                               </select>
                             </td>
-                            <td className="px-4 py-3">
-                              <div className="flex items-center gap-2">
+                            <td className="px-2 py-2.5 sm:px-4 sm:py-3">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <label className="flex items-center gap-1.5 cursor-pointer">
                                   <input
                                     type="checkbox"
@@ -900,12 +906,12 @@ export const AcademicCalendarPage: React.FC = () => {
                                       setEditForm((prev) => ({ ...prev, holidayName: e.target.value }))
                                     }
                                     placeholder="Holiday name"
-                                    className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
+                                    className="w-28 sm:w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
                                   />
                                 )}
                               </div>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="hidden px-4 py-3 md:table-cell">
                               <input
                                 type="text"
                                 value={editForm.remarks ?? entry.remarks ?? ''}
@@ -914,7 +920,7 @@ export const AcademicCalendarPage: React.FC = () => {
                                 className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-[#111B27] dark:text-white"
                               />
                             </td>
-                            <td className="px-4 py-3 text-right">
+                            <td className="px-2.5 py-2.5 text-right sm:px-4 sm:py-3">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
@@ -950,13 +956,16 @@ export const AcademicCalendarPage: React.FC = () => {
                               : ''
                           }`}
                         >
-                          <td className="px-4 py-3 font-mono font-semibold text-slate-900 dark:text-slate-100">
-                            {formatDateDisplayIST(entry.date)}
+                          <td className="px-2.5 py-2.5 font-mono font-semibold text-slate-900 sm:px-4 sm:py-3 dark:text-slate-100">
+                            <span>{formatDateDisplayIST(entry.date)}</span>
+                            <span className="block font-sans text-[10px] font-normal text-slate-500 sm:hidden">
+                              {entry.weekday}
+                            </span>
                           </td>
-                          <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                          <td className="hidden px-4 py-3 text-slate-600 sm:table-cell dark:text-slate-300">
                             {entry.weekday}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-2 py-2.5 sm:px-4 sm:py-3">
                             {entry.isHoliday ? (
                               <span className="text-slate-400">—</span>
                             ) : entry.dayOrder ? (
@@ -967,7 +976,7 @@ export const AcademicCalendarPage: React.FC = () => {
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-2 py-2.5 sm:px-4 sm:py-3">
                             {entry.isHoliday ? (
                               <span className="inline-flex items-center gap-1.5 font-semibold text-red-600 dark:text-red-400">
                                 <span className="h-1.5 w-1.5 rounded-full bg-red-600" />
@@ -979,7 +988,7 @@ export const AcademicCalendarPage: React.FC = () => {
                               <span className="text-slate-600 dark:text-slate-400">Instructional Day</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
+                          <td className="hidden px-4 py-3 text-slate-500 md:table-cell dark:text-slate-400">
                             {entry.isUncertain ? (
                               <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
                                 <AlertTriangle className="h-3 w-3" />

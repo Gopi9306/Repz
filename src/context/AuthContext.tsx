@@ -22,7 +22,6 @@ import {
   purgeExpiredPersistedSessionOnBoot,
   recordAuthenticatedSessionStart,
   SESSION_EXPIRED_BROADCAST_KEY,
-  SESSION_EXPIRED_MESSAGE,
   SESSION_EXPIRED_NOTICE_KEY,
   SESSION_STARTED_AT_KEY,
   setLoginInProgress,
@@ -75,11 +74,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [classProfile, setClassProfile] = useState<ClassProfile>(CLASS_PROFILE);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [authError, setAuthError] = useState<string | null>(() => {
-    return sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === '1'
-      ? SESSION_EXPIRED_MESSAGE
-      : null;
-  });
+  const [authError, setAuthError] = useState<string | null>(null);
   const verifiedUserIdRef = useRef<string | null>(null);
   const verifyingPromiseRef = useRef<{ userId: string; promise: Promise<boolean> } | null>(null);
   const isExpiringRef = useRef<boolean>(false);
@@ -105,7 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthRole(null);
         setAdminProfile(null);
         setIsAuthenticated(false);
-        setAuthError(SESSION_EXPIRED_MESSAGE);
+        setAuthError(null);
         setIsLoading(false);
 
         if (isSupabaseConfigured && supabase) {
@@ -144,16 +139,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!isMounted) return;
 
             if (event === 'SIGNED_OUT') {
-              const expiredFlag = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === '1';
               clearCachedClientSession();
               setSession(null);
               setUser(null);
               setAuthRole(null);
               setAdminProfile(null);
               setIsAuthenticated(false);
-              if (expiredFlag) {
-                setAuthError(SESSION_EXPIRED_MESSAGE);
-              }
               setIsLoading(false);
               return;
             }
@@ -205,7 +196,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setAuthRole(null);
             setAdminProfile(null);
             setIsAuthenticated(false);
-            setAuthError(SESSION_EXPIRED_MESSAGE);
             setIsLoading(false);
           }
           registerAuthListener();
@@ -256,9 +246,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setAuthRole(null);
               setAdminProfile(null);
               setIsAuthenticated(false);
-              if (sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === '1') {
-                setAuthError(SESSION_EXPIRED_MESSAGE);
-              }
               setIsLoading(false);
             }
           }
@@ -295,9 +282,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } else {
           setIsAuthenticated(false);
-          if (bootCheck.hadExpiredSession || sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === '1') {
-            setAuthError(SESSION_EXPIRED_MESSAGE);
-          }
           setIsLoading(false);
         }
       }

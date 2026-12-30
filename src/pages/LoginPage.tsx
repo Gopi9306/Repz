@@ -299,7 +299,7 @@ export const LoginPage: React.FC = () => {
       {/* DESKTOP & TABLET LEFT SIDE: CLASSROOM ILLUSTRATION (768px+ / md+)     */}
       {/* Completely hidden on mobile (320px–767px) with zero reserved space     */}
       {/* ===================================================================== */}
-      <div className="relative hidden md:block md:w-[44%] md:shrink-0 lg:w-[55%] xl:w-[60%] 2xl:w-[62%]">
+      <div className="relative hidden md:block md:w-[40%] md:shrink-0 lg:w-[50%] xl:w-[56%] 2xl:w-[60%]">
         <img
           src={classroomHeroImg}
           alt="College classroom with highlighted Class Representative"
@@ -314,18 +314,12 @@ export const LoginPage: React.FC = () => {
       {/* ===================================================================== */}
       {/* MOBILE CLEAN NAVY CANVAS (< 768px) / TABLET & DESKTOP RIGHT PANEL     */}
       {/* ===================================================================== */}
-      <div
-        className="relative flex w-full flex-1 flex-col items-center justify-center px-4 py-14 sm:px-6 md:w-[56%] md:px-6 md:py-8 lg:w-[45%] lg:px-8 xl:w-[40%] xl:px-10 2xl:w-[38%]"
-        style={{
-          paddingTop: 'max(3.5rem, calc(env(safe-area-inset-top) + 2.75rem))',
-          paddingBottom: 'max(3.5rem, calc(env(safe-area-inset-bottom) + 2.75rem))',
-        }}
-      >
+      <div className="relative flex w-full flex-1 flex-col items-center justify-center px-4 pt-[max(3.5rem,calc(env(safe-area-inset-top)+2.5rem))] pb-[max(2.75rem,calc(env(safe-area-inset-bottom)+2rem))] sm:px-6 md:w-[60%] md:px-8 md:py-8 lg:w-[50%] lg:px-10 lg:py-8 xl:w-[44%] xl:px-12 2xl:w-[40%]">
         {/* Sweeping Curved Navy + Golden Divider on Tablet/Desktop Left Edge (768px+) */}
         <svg
           viewBox="0 0 140 1000"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute top-0 bottom-0 -left-12 hidden h-full w-16 md:block lg:-left-16 lg:w-20 xl:-left-20 xl:w-24 2xl:-left-24 2xl:w-28"
+          className="pointer-events-none absolute top-0 bottom-0 -left-10 hidden h-full w-14 md:block lg:-left-14 lg:w-18 xl:-left-18 xl:w-22 2xl:-left-24 2xl:w-28"
           aria-hidden="true"
         >
           <path
@@ -382,13 +376,15 @@ export const LoginPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Error Banner */}
-            {(actionError || authError) && (
+            {/* Error Banner (never show session-expired banner on login page) */}
+            {(actionError || (authError && !/session has expired/i.test(authError))) && (
               <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 sm:mt-5 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">Authentication Notice</p>
-                  <p className="mt-0.5 leading-relaxed break-words">{actionError || authError}</p>
+                  <p className="mt-0.5 leading-relaxed break-words">
+                    {actionError || authError}
+                  </p>
                 </div>
               </div>
             )}

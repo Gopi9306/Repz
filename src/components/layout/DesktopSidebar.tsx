@@ -65,7 +65,7 @@ export const DesktopSidebar: React.FC = () => {
   return (
     <aside
       className={`hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:shrink-0 lg:flex-col overflow-x-hidden border-r border-[#081A3A] bg-[#0B2249] text-white transition-[width] duration-200 ease-in-out dark:border-slate-800 dark:bg-[#071630] ${
-        isCollapsed ? 'lg:w-[76px]' : 'lg:w-64'
+        isCollapsed ? 'lg:w-[76px]' : 'lg:w-60 xl:w-64'
       }`}
     >
       {/* Brand & Sidebar Toggle Header */}

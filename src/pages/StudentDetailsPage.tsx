@@ -914,13 +914,13 @@ export const StudentDetailsPage: React.FC = () => {
             <span className="hidden sm:inline">Click any row to view full student details</span>
           </div>
 
-          {/* Mobile Responsive Cards (< md) */}
-          <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+          {/* Mobile & Tablet Responsive Cards (< xl: 1 col mobile, 2 cols tablet) */}
+          <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-2 md:gap-3 md:divide-y-0 md:p-4 xl:hidden dark:divide-slate-800">
             {processedStudents.map((stu, index) => (
               <div
                 key={stu.id}
                 onClick={() => setViewStudent(stu)}
-                className="space-y-2.5 px-4 py-3.5 transition-colors hover:bg-slate-50/90 dark:hover:bg-[#172434]/60 cursor-pointer"
+                className="space-y-2.5 px-4 py-3.5 transition-colors hover:bg-slate-50/90 md:rounded-2xl md:border md:border-slate-200/80 md:bg-white md:p-3.5 dark:md:border-slate-800 dark:md:bg-[#0E1621] dark:hover:bg-[#172434]/60 cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -1005,21 +1005,21 @@ export const StudentDetailsPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Desktop & Tablet Table (>= md) — Exact Column Order */}
-          <div className="hidden overflow-x-auto md:block">
+          {/* Laptop & Desktop Table (>= xl) — Exact Column Order */}
+          <div className="hidden overflow-x-auto xl:block">
             <table className="repz-table">
               <thead className="repz-table-head uppercase dark:border-slate-800 dark:bg-[#0E1621] dark:text-slate-400">
                 <tr>
-                  <th className="w-14 px-3 py-3 text-center">S.No.</th>
-                  <th className="min-w-[140px] px-3 py-3">Register Number</th>
-                  <th className="min-w-[170px] px-3 py-3">Student Name</th>
-                  <th className="min-w-[115px] px-3 py-3">Roll Number</th>
-                  <th className="min-w-[180px] px-3 py-3">Email</th>
-                  <th className="min-w-[130px] px-3 py-3">Phone</th>
-                  <th className="min-w-[130px] px-3 py-3">UMIS</th>
-                  <th className="min-w-[130px] px-3 py-3">EMIS</th>
-                  <th className="min-w-[155px] px-3 py-3">Hostel / Day Scholar</th>
-                  <th className="w-24 px-3 py-3 text-center">Actions</th>
+                  <th className="w-10 px-2 py-2.5 text-center">S.No.</th>
+                  <th className="min-w-[92px] px-2 py-2.5">Register No.</th>
+                  <th className="min-w-[115px] px-2 py-2.5">Student Name</th>
+                  <th className="min-w-[74px] px-2 py-2.5">Roll No.</th>
+                  <th className="min-w-[110px] max-w-[160px] px-2 py-2.5">Email</th>
+                  <th className="min-w-[92px] px-2 py-2.5">Phone</th>
+                  <th className="min-w-[84px] px-2 py-2.5">UMIS</th>
+                  <th className="min-w-[84px] px-2 py-2.5">EMIS</th>
+                  <th className="min-w-[96px] px-2 py-2.5">Hostel / Day</th>
+                  <th className="w-16 px-2 py-2.5 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
@@ -1029,35 +1029,35 @@ export const StudentDetailsPage: React.FC = () => {
                     onClick={() => setViewStudent(stu)}
                     className="repz-table-row dark:hover:bg-[#172434]/50 cursor-pointer"
                   >
-                    <td className="px-3 py-3 text-center font-mono font-medium text-slate-500 dark:text-slate-400">
+                    <td className="px-2 py-2.5 text-center font-mono font-medium text-slate-500 dark:text-slate-400">
                       {index + 1}
                     </td>
-                    <td className="px-3 py-3 font-mono font-semibold text-[#0878D1] dark:text-[#66B8FA]">
+                    <td className="px-2 py-2.5 font-mono font-semibold text-[#0878D1] whitespace-nowrap dark:text-[#66B8FA]">
                       {stu.registerNumber}
                     </td>
-                    <td className="px-3 py-3 font-semibold text-slate-900 dark:text-slate-100">
+                    <td className="px-2 py-2.5 font-semibold text-slate-900 dark:text-slate-100">
                       {stu.name}
                     </td>
-                    <td className="px-3 py-3 text-slate-700 dark:text-slate-300">
+                    <td className="px-2 py-2.5 text-slate-700 dark:text-slate-300">
                       {stu.rollNumber || '—'}
                     </td>
-                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
+                    <td className="max-w-[160px] truncate px-2 py-2.5 text-slate-600 dark:text-slate-300">
                       {stu.email || '—'}
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                    <td className="px-2 py-2.5 whitespace-nowrap text-slate-700 dark:text-slate-300">
                       {stu.phone || '—'}
                     </td>
-                    <td className="px-3 py-3 font-mono text-slate-700 dark:text-slate-300">
+                    <td className="px-2 py-2.5 font-mono text-slate-700 dark:text-slate-300">
                       {stu.umis || '—'}
                     </td>
-                    <td className="px-3 py-3 font-mono text-slate-700 dark:text-slate-300">
+                    <td className="px-2 py-2.5 font-mono text-slate-700 dark:text-slate-300">
                       {stu.emis || '—'}
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
+                    <td className="px-2 py-2.5 whitespace-nowrap">
                       {renderResidenceBadge(stu.hostelOrDayScholar)}
                     </td>
                     <td
-                      className="px-3 py-2 text-center"
+                      className="px-2 py-2 text-center"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center justify-center gap-1">
@@ -1122,16 +1122,16 @@ export const StudentDetailsPage: React.FC = () => {
             <table className="repz-table">
               <thead className="repz-table-head uppercase tracking-wider dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-400">
                 <tr>
-                  <th className="w-12 px-3 py-3 text-center">S.No.</th>
-                  <th className="min-w-[140px] px-3 py-3">Register Number *</th>
-                  <th className="min-w-[165px] px-3 py-3">Student Name *</th>
-                  <th className="min-w-[115px] px-3 py-3">Roll Number</th>
-                  <th className="min-w-[180px] px-3 py-3">Email</th>
-                  <th className="min-w-[135px] px-3 py-3">Phone</th>
-                  <th className="min-w-[135px] px-3 py-3">UMIS</th>
-                  <th className="min-w-[135px] px-3 py-3">EMIS</th>
-                  <th className="min-w-[160px] px-3 py-3">Hostel / Day Scholar</th>
-                  <th className="w-20 px-3 py-3 text-center">Action</th>
+                  <th className="w-10 px-2 py-2.5 text-center">S.No.</th>
+                  <th className="min-w-[100px] px-2 py-2.5">Register No. *</th>
+                  <th className="min-w-[125px] px-2 py-2.5">Student Name *</th>
+                  <th className="min-w-[80px] px-2 py-2.5">Roll No.</th>
+                  <th className="min-w-[125px] px-2 py-2.5">Email</th>
+                  <th className="min-w-[100px] px-2 py-2.5">Phone</th>
+                  <th className="min-w-[92px] px-2 py-2.5">UMIS</th>
+                  <th className="min-w-[92px] px-2 py-2.5">EMIS</th>
+                  <th className="min-w-[110px] px-2 py-2.5">Hostel / Day</th>
+                  <th className="w-16 px-2 py-2.5 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="repz-table-body dark:divide-slate-800 dark:bg-transparent">
