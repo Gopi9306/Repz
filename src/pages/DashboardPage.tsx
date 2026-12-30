@@ -424,10 +424,9 @@ export const DashboardPage: React.FC = () => {
           <div className="flex h-full min-w-0 flex-col justify-between rounded-xl bg-[#132E5C] p-3 sm:p-3.5 dark:bg-[#0F254A]">
             <div className="min-w-0">
               <div className="flex items-start justify-between gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-rose-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-                  HIGH PRIORITY
-                </span>
+                <p className="min-w-0 flex-1 text-xs font-semibold leading-snug text-slate-100">
+                  High Priority Reminder
+                </p>
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-500/20 text-rose-400">
                   <Bell className="h-4 w-4" />
                 </div>
