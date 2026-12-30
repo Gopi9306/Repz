@@ -2,20 +2,25 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  BookOpen,
   Calendar,
+  ClipboardCheck,
+  Clock,
   Edit2,
   Eye,
   EyeOff,
   GraduationCap,
   KeyRound,
+  Lock,
   LogOut,
+  MapPin,
   Moon,
   Plus,
   Sun,
   Trash2,
   UserCheck,
   UserPlus,
-  UserX,
+  Users,
   X,
 } from 'lucide-react';
 import { RepzLogo } from '../components/ui/RepzLogo';
@@ -23,9 +28,13 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
+  ADMIN_LIVE_ATTENDANCE_CHANNEL,
+  ADMIN_LIVE_ATTENDANCE_EVENT,
   AdminClassOption,
+  AdminLiveAttendanceSummary,
   AdminRepUserRecord,
   adminService,
+  replaceAdminLiveAttendance,
 } from '../services/adminService';
 import type { RepSlot } from '../types';
 import { formatDateDisplayIST, getTodayDateIST } from '../utils/retentionUtils';
@@ -42,14 +51,6 @@ import { Modal } from '../components/ui/Modal';
 import { SearchBar } from '../components/ui/SearchBar';
 import { SecretPasscodeSection } from '../components/ui/SecretPasscodeSection';
 import { Toast } from '../components/ui/Toast';
-
-const ABSENTEE_CARD_PALETTES = [
-  'border-red-200/90 bg-red-50 text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200',
-  'border-orange-200/90 bg-orange-50 text-orange-900 dark:border-orange-900/60 dark:bg-orange-950/50 dark:text-orange-200',
-  'border-blue-200/90 bg-blue-50 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200',
-  'border-emerald-200/90 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200',
-  'border-purple-200/90 bg-purple-50 text-purple-900 dark:border-purple-900/60 dark:bg-purple-950/50 dark:text-purple-200',
-] as const;
 
 export const AdminDashboardPage: React.FC = () => {
   const { adminProfile, signOut } = useAuth();
@@ -89,21 +90,10 @@ export const AdminDashboardPage: React.FC = () => {
     rep: AdminRepUserRecord;
   } | null>(null);
 
-  // 2. Today's Absentees Card State (latest submitted period absentees only)
-  const [latestAttendance, setLatestAttendance] = useState<{
-    periodNumber: number | null;
-    presentCount: number;
-    absentCount: number;
-    hasSubmission: boolean;
-    absentRegisterNumbers: string[];
-  }>({
-    periodNumber: null,
-    presentCount: 0,
-    absentCount: 0,
-    hasSubmission: false,
-    absentRegisterNumbers: [],
-  });
-  const [isLoadingAbsentees, setIsLoadingAbsentees] = useState(true);
+  // 2. View-Only Current Period Attendance State (replaces previous period on next submission)
+  const [currentAttendance, setCurrentAttendance] =
+    useState<AdminLiveAttendanceSummary | null>(null);
+  const [isLoadingAttendance, setIsLoadingAttendance] = useState(true);
 
   // 3. Admin Change Password State (New Password and Confirm New Password only)
   const [newPassword, setNewPassword] = useState('');
@@ -157,22 +147,28 @@ export const AdminDashboardPage: React.FC = () => {
     }
   }, []);
 
-  const fetchAbsentees = useCallback(async () => {
+  const fetchCurrentAttendance = useCallback(async () => {
     try {
-      const latest = await adminService.getLatestPeriodAttendance(todayDate);
-      setLatestAttendance(latest);
+      const latest = await adminService.getCurrentPeriodAttendance(todayDate);
+      setCurrentAttendance(replaceAdminLiveAttendance(latest, todayDate));
     } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to load latest period attendance.');
+      setLoadError(
+        err instanceof Error ? err.message : 'Failed to load current period attendance.'
+      );
     } finally {
-      setIsLoadingAbsentees(false);
+      setIsLoadingAttendance(false);
     }
   }, [todayDate]);
 
-  // Automatically reset date & absentee count when a new day starts in IST
+  // Automatically clear stale day state & sync date when a new day starts in IST
   useEffect(() => {
     const syncDate = () => {
       const currentIstDate = getTodayDateIST();
-      setTodayDate((prev) => (prev === currentIstDate ? prev : currentIstDate));
+      setTodayDate((prev) => {
+        if (prev === currentIstDate) return prev;
+        setCurrentAttendance(null);
+        return currentIstDate;
+      });
     };
 
     const interval = window.setInterval(syncDate, 60_000);
@@ -185,7 +181,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   useEffect(() => {
     fetchRepUsersAndClasses();
-    fetchAbsentees();
+    fetchCurrentAttendance();
 
     if (!isSupabaseConfigured || !supabase) return;
 
@@ -210,19 +206,26 @@ export const AdminDashboardPage: React.FC = () => {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'attendance_sessions' },
-        () => fetchAbsentees()
+        () => fetchCurrentAttendance()
       )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'attendance_entries' },
-        () => fetchAbsentees()
-      )
+      .subscribe();
+
+    const liveBroadcastChannel = client
+      .channel(ADMIN_LIVE_ATTENDANCE_CHANNEL)
+      .on('broadcast', { event: ADMIN_LIVE_ATTENDANCE_EVENT }, ({ payload }) => {
+        const next = replaceAdminLiveAttendance(payload, todayDate);
+        if (next) {
+          setCurrentAttendance(next);
+          setIsLoadingAttendance(false);
+        }
+      })
       .subscribe();
 
     return () => {
       client.removeChannel(channel);
+      client.removeChannel(liveBroadcastChannel);
     };
-  }, [fetchRepUsersAndClasses, fetchAbsentees]);
+  }, [fetchRepUsersAndClasses, fetchCurrentAttendance, todayDate]);
 
   const repsByClassId = useMemo(() => {
     const map = new Map<string, AdminRepUserRecord[]>();
@@ -1214,35 +1217,36 @@ export const AdminDashboardPage: React.FC = () => {
         </Card>
 
         {/* ===================================================================== */}
-        {/* 3. TODAY'S ABSENTEES (COLORFUL REGISTER NUMBER CARDS - LATEST PERIOD) */}
+        {/* 3. CURRENT PERIOD ATTENDANCE (VIEW-ONLY SUMMARY - NO STUDENT LIST)    */}
         {/* ===================================================================== */}
         <Card padding="none" className="overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-slate-800">
             <div className="flex min-w-0 items-start gap-3 sm:items-center">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
-                <UserX className="h-4.5 w-4.5" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF4FC] text-[#0878D1] dark:bg-[#0878D1]/15 dark:text-[#7CC4FA]">
+                <ClipboardCheck className="h-4.5 w-4.5" />
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                    Today&apos;s Absentees
+                    Attendance
                   </h2>
-                  <Badge variant={latestAttendance.absentCount > 0 ? 'absent' : 'success'}>
-                    {latestAttendance.absentCount} Absent
+                  <Badge variant="neutral" className="gap-1">
+                    <Lock className="h-3 w-3" />
+                    View Only
                   </Badge>
+                  {currentAttendance && (
+                    <Badge variant="primary">Period {currentAttendance.periodNumber}</Badge>
+                  )}
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {latestAttendance.hasSubmission && latestAttendance.periodNumber !== null
-                    ? `Latest submitted period: Period ${latestAttendance.periodNumber} (${formatDateDisplayIST(todayDate)})`
-                    : `Latest submitted period absentees on ${formatDateDisplayIST(todayDate)}`}
+                  {currentAttendance
+                    ? `Live summary for the current period (${formatDateDisplayIST(todayDate)}). Automatically replaced when the next period is submitted.`
+                    : `Displays only the active period summary once submitted by a representative on ${formatDateDisplayIST(todayDate)}.`}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-              {latestAttendance.hasSubmission && latestAttendance.periodNumber !== null && (
-                <Badge variant="primary">Period {latestAttendance.periodNumber}</Badge>
-              )}
               <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-50 px-3 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-[#0E1621] dark:text-slate-300">
                 <Calendar className="h-3.5 w-3.5 text-[#0878D1]" />
                 {todayDate}
@@ -1251,38 +1255,135 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           <div className="p-4 sm:p-6">
-            {isLoadingAbsentees ? (
-              <div className="grid grid-cols-2 gap-2.5 min-[430px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-11 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
-                  />
-                ))}
+            {isLoadingAttendance ? (
+              <div className="space-y-4">
+                <div className="h-20 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-20 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
+                    />
+                  ))}
+                </div>
               </div>
-            ) : !latestAttendance.hasSubmission ? (
-              <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                No attendance has been submitted today yet.
-              </p>
-            ) : latestAttendance.absentRegisterNumbers.length === 0 ? (
-              <p className="py-6 text-center text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                No absentees in Period {latestAttendance.periodNumber} (0 Absent).
-              </p>
+            ) : !currentAttendance ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center dark:border-slate-800 dark:bg-[#0E1621]/60">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  No active period attendance yet
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Attendance appears here automatically once a Representative submits today&apos;s period attendance.
+                </p>
+              </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2.5 min-[430px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-                {latestAttendance.absentRegisterNumbers.map((regNo, idx) => (
-                  <div
-                    key={regNo}
-                    className={`flex min-h-11 min-w-0 items-center justify-center rounded-xl border px-3 py-2.5 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-transform hover:-translate-y-0.5 ${
-                      ABSENTEE_CARD_PALETTES[idx % ABSENTEE_CARD_PALETTES.length]
-                    }`}
-                  >
-                    <span className="truncate font-mono text-xs font-bold tracking-tight sm:text-sm">
-                      {regNo}
-                    </span>
+              (() => {
+                const resolvedClassCode =
+                  currentAttendance.classCode ||
+                  classes.find((cls) => cls.id === currentAttendance.classId)?.classCode ||
+                  '';
+                const total = currentAttendance.totalStudents;
+                const presentRate =
+                  total > 0 ? Math.round((currentAttendance.presentCount / total) * 100) : 0;
+
+                return (
+                  <div className="space-y-4">
+                    {/* Current Period Details Bar */}
+                    <div className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4 dark:border-slate-800 dark:bg-[#0E1621]">
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="primary">Period {currentAttendance.periodNumber}</Badge>
+                          {currentAttendance.dayOrderCode && (
+                            <Badge variant="neutral">
+                              Day Order {currentAttendance.dayOrderCode}
+                            </Badge>
+                          )}
+                          {resolvedClassCode && (
+                            <Badge variant="neutral">{resolvedClassCode}</Badge>
+                          )}
+                        </div>
+                        <div className="flex items-start gap-2 pt-0.5">
+                          <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-[#0878D1] dark:text-[#7CC4FA]" />
+                          <p className="min-w-0 break-words text-sm font-bold text-slate-900 dark:text-white">
+                            {currentAttendance.subjectCode
+                              ? `${currentAttendance.subjectCode} — ${currentAttendance.subjectName || 'Scheduled Period'}`
+                              : currentAttendance.subjectName || 'Scheduled Period'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 sm:justify-end dark:text-slate-400">
+                        {currentAttendance.timeRange && (
+                          <span className="inline-flex items-center gap-1.5 font-medium">
+                            <Clock className="h-3.5 w-3.5 text-slate-400" />
+                            {currentAttendance.timeRange}
+                          </span>
+                        )}
+                        {currentAttendance.room && (
+                          <span className="inline-flex items-center gap-1.5 font-medium">
+                            <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                            {currentAttendance.room}
+                          </span>
+                        )}
+                        {currentAttendance.markedByRepName && (
+                          <span className="inline-flex items-center gap-1.5 font-medium">
+                            <UserCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            By {currentAttendance.markedByRepName}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Aggregate Attendance Summary (No Names, Register Numbers, or Roll Numbers) */}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                        <p className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">
+                          Present
+                        </p>
+                        <p className="mt-1 font-display text-2xl font-extrabold text-emerald-800 dark:text-emerald-300">
+                          {currentAttendance.presentCount}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-red-200/80 bg-red-50/70 p-3.5 dark:border-red-900/50 dark:bg-red-950/30">
+                        <p className="text-[11px] font-semibold tracking-wide text-red-700 uppercase dark:text-red-400">
+                          Absent
+                        </p>
+                        <p className="mt-1 font-display text-2xl font-extrabold text-red-800 dark:text-red-300">
+                          {currentAttendance.absentCount}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0E1621]">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                            Total Students
+                          </p>
+                          <Users className="h-3.5 w-3.5 text-slate-400" />
+                        </div>
+                        <p className="mt-1 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
+                          {total}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-[#0878D1]/20 bg-[#EAF4FC]/60 p-3.5 dark:border-[#0878D1]/30 dark:bg-[#0878D1]/10">
+                        <p className="text-[11px] font-semibold tracking-wide text-[#0878D1] uppercase dark:text-[#7CC4FA]">
+                          Attendance Rate
+                        </p>
+                        <p className="mt-1 font-display text-2xl font-extrabold text-[#0878D1] dark:text-[#7CC4FA]">
+                          {presentRate}%
+                        </p>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-[#0878D1] transition-all duration-300 dark:bg-[#3898E8]"
+                            style={{ width: `${Math.min(100, Math.max(0, presentRate))}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
+                );
+              })()
             )}
           </div>
         </Card>

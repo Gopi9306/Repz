@@ -89,6 +89,10 @@ import {
   isValidFourDigitPasscode,
   sanitizeFourDigitInput,
 } from '../src/services/secretPasscodeService';
+import {
+  replaceAdminLiveAttendance,
+  sanitizeAdminLiveAttendanceSummary,
+} from '../src/utils/adminLiveAttendance';
 import * as XLSX from 'xlsx';
 
 test('sessionWindow: computes next 1:20 PM IST cutoff accurately before & after 1:20 PM IST', () => {
@@ -278,4 +282,64 @@ test('excelUtils: strips prototype pollution keys and validates duplicate/invali
 
   const badExt = new File([buffer], 'payload.exe', { type: 'application/octet-stream' });
   await assert.rejects(() => parseStudentFile(badExt, new Set()), /Unsupported file format/i);
+});
+
+test('adminLiveAttendance: strips student names/register numbers & replaces prior period only', () => {
+  const pollutedPayload = {
+    classId: 'cls-1',
+    classCode: 'I MCA',
+    date: '2026-12-30',
+    dayOrderCode: 'A',
+    periodNumber: 2,
+    timeRange: '9:25 AM – 10:20 AM',
+    subjectCode: '25PCA2CC01',
+    subjectName: 'Database Management Systems',
+    room: 'LH-302',
+    totalStudents: 62,
+    presentCount: 59,
+    absentCount: 3,
+    markedByRepName: 'Gopinath R',
+    updatedAt: '2026-12-30T04:10:00.000Z',
+    // Sensitive fields that MUST be stripped:
+    studentName: 'Arun Kumar',
+    registerNumber: '26MCA001',
+    rollNumber: '01',
+    absentRegisterNumbers: ['26MCA001', '26MCA002'],
+    absentStudentIds: ['stu-1', 'stu-2'],
+    studentStatuses: { 'stu-1': 'absent' },
+    entries: [{ status: 'absent', student: { name: 'Arun Kumar' } }],
+  };
+
+  const sanitized = sanitizeAdminLiveAttendanceSummary(pollutedPayload);
+  assert.ok(sanitized);
+  assert.equal(sanitized.periodNumber, 2);
+  assert.equal(sanitized.presentCount, 59);
+  assert.equal(sanitized.absentCount, 3);
+  assert.equal(sanitized.totalStudents, 62);
+  assert.equal('studentName' in sanitized, false);
+  assert.equal('registerNumber' in sanitized, false);
+  assert.equal('rollNumber' in sanitized, false);
+  assert.equal('absentRegisterNumbers' in sanitized, false);
+  assert.equal('absentStudentIds' in sanitized, false);
+  assert.equal('studentStatuses' in sanitized, false);
+  assert.equal('entries' in sanitized, false);
+
+  // Replacing with Period 3 for active IST date discards Period 2 cleanly
+  const period3 = replaceAdminLiveAttendance(
+    {
+      ...pollutedPayload,
+      periodNumber: 3,
+      presentCount: 60,
+      absentCount: 2,
+    },
+    '2026-12-30'
+  );
+  assert.ok(period3);
+  assert.equal(period3.periodNumber, 3);
+  assert.equal(period3.presentCount, 60);
+  assert.equal(period3.absentCount, 2);
+
+  // Rejects submissions from a different date
+  assert.equal(replaceAdminLiveAttendance(pollutedPayload, '2026-12-31'), null);
+  assert.equal(sanitizeAdminLiveAttendanceSummary({ date: '2026-12-30', periodNumber: 0 }), null);
 });

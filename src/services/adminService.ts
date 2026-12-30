@@ -1,6 +1,21 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { RepSlot } from '../types';
+import {
+  ADMIN_LIVE_ATTENDANCE_CHANNEL,
+  ADMIN_LIVE_ATTENDANCE_EVENT,
+  AdminLiveAttendanceSummary,
+  replaceAdminLiveAttendance,
+  sanitizeAdminLiveAttendanceSummary,
+} from '../utils/adminLiveAttendance';
 import { assertOnlineForServerAction } from '../utils/networkGuard';
+
+export {
+  ADMIN_LIVE_ATTENDANCE_CHANNEL,
+  ADMIN_LIVE_ATTENDANCE_EVENT,
+  replaceAdminLiveAttendance,
+  sanitizeAdminLiveAttendanceSummary,
+};
+export type { AdminLiveAttendanceSummary };
 
 export interface AdminClassOption {
   id: string;
@@ -27,15 +42,6 @@ export interface AdminRepUserRecord {
   slot: RepSlot;
   createdAt: string;
   hasPasscode?: boolean;
-}
-
-export interface AdminAbsenteeRecord {
-  studentId: string;
-  studentName: string;
-  registerNumber: string;
-  departmentClass: string;
-  attendanceDate: string;
-  periodsAbsent: number[];
 }
 
 function isMissingRpcError(err: { code?: string; message?: string } | null): boolean {
@@ -602,158 +608,65 @@ export const adminService = {
   },
 
   /**
-   * Fetches all students marked absent on the specified date (today in IST)
-   * directly from attendance_sessions + attendance_entries + students + classes.
+   * Fetches ONLY the single currently active / latest submitted period summary
+   * for the specified IST date without querying student names, register numbers,
+   * roll numbers, or attendance entries, and without accumulating period lists.
    */
-  async getTodaysAbsentees(dateStr: string): Promise<AdminAbsenteeRecord[]> {
-    if (!isSupabaseConfigured || !supabase) return [];
-
-    const { data: sessions, error } = await supabase
-      .from('attendance_sessions')
-      .select(`
-        id,
-        date,
-        period_number,
-        class:classes (class_code, department),
-        entries:attendance_entries (
-          status,
-          student:students (id, name, register_number)
-        )
-      `)
-      .eq('date', dateStr)
-      .order('period_number', { ascending: true });
-
-    if (error) {
-      throw new Error(error.message || 'Failed to load today’s absentees.');
-    }
-
-    const absenteeMap = new Map<string, AdminAbsenteeRecord>();
-
-    (sessions || []).forEach((sess) => {
-      const cls = sess.class as unknown as { class_code?: string; department?: string } | null;
-      const deptClass = [cls?.class_code, cls?.department].filter(Boolean).join(' • ');
-      const entries =
-        (sess.entries as unknown as Array<{
-          status: string;
-          student: { id: string; name: string; register_number: string } | null;
-        }>) || [];
-
-      entries.forEach((entry) => {
-        if (entry.status !== 'absent' || !entry.student) return;
-        const stu = entry.student;
-        const existing = absenteeMap.get(stu.id);
-        if (existing) {
-          if (!existing.periodsAbsent.includes(sess.period_number)) {
-            existing.periodsAbsent.push(sess.period_number);
-          }
-        } else {
-          absenteeMap.set(stu.id, {
-            studentId: stu.id,
-            studentName: stu.name,
-            registerNumber: stu.register_number,
-            departmentClass: deptClass,
-            attendanceDate: sess.date,
-            periodsAbsent: [sess.period_number],
-          });
-        }
-      });
-    });
-
-    return Array.from(absenteeMap.values()).sort((a, b) =>
-      a.registerNumber.localeCompare(b.registerNumber, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      })
-    );
-  },
-
-  /**
-   * Fetches the latest submitted period's attendance counts and absent student
-   * register numbers (never student names) for the specified date.
-   */
-  async getLatestPeriodAttendance(dateStr: string): Promise<{
-    periodNumber: number | null;
-    presentCount: number;
-    absentCount: number;
-    hasSubmission: boolean;
-    absentRegisterNumbers: string[];
-  }> {
+  async getCurrentPeriodAttendance(dateStr: string): Promise<AdminLiveAttendanceSummary | null> {
     if (!isSupabaseConfigured || !supabase) {
-      return {
-        periodNumber: null,
-        presentCount: 0,
-        absentCount: 0,
-        hasSubmission: false,
-        absentRegisterNumbers: [],
-      };
+      return null;
     }
 
     const { data, error } = await supabase
       .from('attendance_sessions')
       .select(`
-        id,
+        class_id,
+        date,
+        day_order_code,
         period_number,
+        time_range,
+        subject_code,
+        subject_name,
+        room,
+        total_students,
         present_count,
         absent_count,
+        marked_by_rep_name,
         updated_at,
-        entries:attendance_entries (
-          status,
-          student:students (id, register_number)
-        )
+        class:classes (class_code)
       `)
       .eq('date', dateStr)
-      .order('period_number', { ascending: false })
       .order('updated_at', { ascending: false })
+      .order('period_number', { ascending: false })
       .limit(1)
       .maybeSingle();
 
     if (error) {
-      throw new Error(error.message || 'Failed to load latest period attendance.');
+      throw new Error(error.message || 'Failed to load current period attendance.');
     }
 
     if (!data) {
-      return {
-        periodNumber: null,
-        presentCount: 0,
-        absentCount: 0,
-        hasSubmission: false,
-        absentRegisterNumbers: [],
-      };
+      return null;
     }
 
-    const entries =
-      (data.entries as unknown as Array<{
-        status: string;
-        student: { id: string; register_number: string } | null;
-      }>) || [];
+    const cls = data.class as unknown as { class_code?: string } | null;
 
-    const presentCount =
-      entries.length > 0
-        ? entries.filter((e) => e.status === 'present').length
-        : data.present_count ?? 0;
-    const absentCount =
-      entries.length > 0
-        ? entries.filter((e) => e.status === 'absent').length
-        : data.absent_count ?? 0;
-
-    const absentRegSet = new Set<string>();
-    entries.forEach((entry) => {
-      if (entry.status === 'absent' && entry.student?.register_number) {
-        absentRegSet.add(entry.student.register_number.trim());
-      }
-    });
-
-    const absentRegisterNumbers = Array.from(absentRegSet).sort((a, b) =>
-      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
-    );
-
-    return {
+    return sanitizeAdminLiveAttendanceSummary({
+      classId: data.class_id,
+      classCode: cls?.class_code || '',
+      date: data.date,
+      dayOrderCode: data.day_order_code,
       periodNumber: data.period_number,
-      presentCount,
-      absentCount,
-      hasSubmission: true,
-      absentRegisterNumbers,
-    };
+      timeRange: data.time_range,
+      subjectCode: data.subject_code,
+      subjectName: data.subject_name,
+      room: data.room || '',
+      totalStudents: data.total_students,
+      presentCount: data.present_count,
+      absentCount: data.absent_count,
+      markedByRepName: data.marked_by_rep_name,
+      updatedAt: data.updated_at,
+    });
   },
 
   /**

@@ -3,6 +3,11 @@ import {
   AttendanceSessionRecord,
   AttendanceStatus,
 } from '../types';
+import {
+  ADMIN_LIVE_ATTENDANCE_CHANNEL,
+  ADMIN_LIVE_ATTENDANCE_EVENT,
+  sanitizeAdminLiveAttendanceSummary,
+} from '../utils/adminLiveAttendance';
 import { assertOnlineForServerAction } from '../utils/networkGuard';
 import {
   getRetentionCutoffDateIST,
@@ -488,6 +493,39 @@ export const attendanceService = {
         );
       } catch {
         // ignore local cache write error
+      }
+    }
+
+    // Broadcast ephemeral current-period summary (zero student PII) to Admin live view
+    if (isSupabaseConfigured && supabase) {
+      const liveSummary = sanitizeAdminLiveAttendanceSummary({
+        classId,
+        classCode: '',
+        date: newRecord.date,
+        dayOrderCode: newRecord.dayOrderCode,
+        periodNumber: newRecord.periodNumber,
+        timeRange: newRecord.timeRange,
+        subjectCode: newRecord.subjectCode,
+        subjectName: newRecord.subjectName,
+        room: newRecord.room || '',
+        totalStudents: newRecord.totalStudents,
+        presentCount: newRecord.presentCount,
+        absentCount: newRecord.absentCount,
+        markedByRepName: newRecord.markedByRepName,
+        updatedAt: newRecord.updatedAt,
+      });
+
+      if (liveSummary) {
+        const client = supabase;
+        const broadcastChannel = client.channel(ADMIN_LIVE_ATTENDANCE_CHANNEL);
+        void broadcastChannel
+          .httpSend(ADMIN_LIVE_ATTENDANCE_EVENT, liveSummary)
+          .catch(() => {
+            // Non-blocking broadcast; Admin also syncs via Realtime table changes
+          })
+          .finally(() => {
+            void client.removeChannel(broadcastChannel);
+          });
       }
     }
 
